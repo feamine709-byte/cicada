@@ -1,0 +1,41 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.feamine709-byte/cicada",
+  "title": "Cicada",
+  "description": "Zero-dependency, memory-safe Rust runtime guard and MCP proxy providing loop detection, budget caps, DLP secret redaction, and flight recording for AI agents.",
+  "version": "0.4.0",
+  "repository": {
+    "url": "https://github.com/feamine709-byte/cicada",
+    "source": "github"
+  },
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "license": "MIT",
+      "transport": "stdio",
+      "command": "living_automaton_kernel",
+      "args": [
+        "--profile",
+        "agent-guard",
+        "--workspace",
+        ".",
+        "--data-dir",
+        ".lak-data",
+        "--cmd-timeout",
+        "30",
+        "--mcp-stdio"
+      ],
+      "releaseUrl": "https://github.com/feamine709-byte/cicada/releases/tag/v0.4.0",
+      "tools": [
+        "workspace_read_file",
+        "workspace_write_file",
+        "workspace_run_command",
+        "workspace_adaptive_route",
+        "workspace_recommend_strategy",
+        "workspace_inject_skills",
+        "workspace_build_repair_loop",
+        "kernel_status",
+        "kernel_audit_verify"
+      ]
+    }
+  }
+}
