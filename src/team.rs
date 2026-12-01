@@ -822,11 +822,14 @@ impl FreeEnergyLoop {
                 (prob_net.weights[bucket][pathway] - penalty).max(0.01);
 
             // Distribute adaptive boost + deterministic XorShift64 perturbation to alternative pathways
-            for p in 0..PROB_ACTION_PATHWAYS {
+            for (p, weight) in prob_net.weights[bucket]
+                .iter_mut()
+                .enumerate()
+                .take(PROB_ACTION_PATHWAYS)
+            {
                 if p != pathway {
                     let jitter = rng.next_f32() * self.perturbation_scale;
-                    prob_net.weights[bucket][p] +=
-                        (penalty / ((PROB_ACTION_PATHWAYS - 1) as f32)) + jitter;
+                    *weight += (penalty / ((PROB_ACTION_PATHWAYS - 1) as f32)) + jitter;
                 }
             }
             prob_net.normalize_bucket(bucket);

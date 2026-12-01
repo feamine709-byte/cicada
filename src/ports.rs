@@ -200,10 +200,7 @@ impl MotorExecutionResult {
             let code_token = rest.split_whitespace().next().unwrap_or("");
             return code_token == "0";
         }
-        if self.adapter_name == "JsonRpcAdapter" && self.output.contains("\"error\":") {
-            return false;
-        }
-        true
+        !(self.adapter_name == "JsonRpcAdapter" && self.output.contains("\"error\":"))
     }
 }
 
