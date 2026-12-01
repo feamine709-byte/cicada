@@ -1,0 +1,23 @@
+[package]
+name = "living_automaton_kernel"
+version = "0.4.0"
+edition = "2021"
+description = "Cicada (Living Automaton Kernel) - Local Execution Firewall and Flight Recorder for AI Agents"
+license = "MIT"
+
+[features]
+default = ["pod"]
+pod = []
+solo = []
+indie = []
+pro = []
+enterprise = []
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"

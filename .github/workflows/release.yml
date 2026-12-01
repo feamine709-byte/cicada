@@ -1,0 +1,211 @@
+name: Cicada Cross-Platform Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & Verify (${{ matrix.os_label }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            os_label: windows-x64
+            bin_name: living_automaton_kernel.exe
+            zip_name: Cicada-v0.4.0-windows-x64.zip
+          - runner: macos-latest
+            target: aarch64-apple-darwin
+            os_label: macos-arm64
+            bin_name: living_automaton_kernel
+            zip_name: Cicada-v0.4.0-macos-arm64.zip
+          - runner: macos-latest
+            target: x86_64-apple-darwin
+            os_label: macos-x64
+            bin_name: living_automaton_kernel
+            zip_name: Cicada-v0.4.0-macos-x64.zip
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            os_label: linux-x64
+            bin_name: living_automaton_kernel
+            zip_name: Cicada-v0.4.0-linux-x64.zip
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (${{ matrix.target }})
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Run release tests (${{ matrix.target }})
+        run: cargo test --release --target ${{ matrix.target }}
+
+      - name: Build release binary (${{ matrix.target }})
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Assemble clean staging folder
+        shell: python
+        env:
+          TARGET: ${{ matrix.target }}
+          BIN_NAME: ${{ matrix.bin_name }}
+        run: |
+          import os, shutil
+
+          staging = "staging"
+          if os.path.exists(staging):
+              shutil.rmtree(staging)
+          os.makedirs(os.path.join(staging, "presets"), exist_ok=True)
+
+          bin_src = os.path.join("target", os.environ["TARGET"], "release", os.environ["BIN_NAME"])
+          bin_dst = os.path.join(staging, os.environ["BIN_NAME"])
+          shutil.copy2(bin_src, bin_dst)
+          if not os.environ["BIN_NAME"].endswith(".exe"):
+              os.chmod(bin_dst, 0o755)
+
+          shutil.copy2("presets/cicada.mcp.json", os.path.join(staging, "presets", "cicada.mcp.json"))
+          shutil.copy2("presets/cicada-hook.py", os.path.join(staging, "presets", "cicada-hook.py"))
+          shutil.copy2("README.md", os.path.join(staging, "README.md"))
+          shutil.copy2("LICENSE", os.path.join(staging, "LICENSE"))
+
+      - name: Blind Binary Smoke Test (MCP stdio)
+        shell: python
+        env:
+          BIN_NAME: ${{ matrix.bin_name }}
+          OS_LABEL: ${{ matrix.os_label }}
+        run: |
+          import json, os, shutil, subprocess, tempfile
+
+          bin_path = os.path.abspath(os.path.join("staging", os.environ["BIN_NAME"]))
+          temp_root = tempfile.mkdtemp(prefix="am_smoke_")
+          temp_ws = os.path.join(temp_root, "ws")
+          temp_data = os.path.join(temp_root, "data")
+          os.makedirs(temp_ws, exist_ok=True)
+          os.makedirs(temp_data, exist_ok=True)
+
+          try:
+              requests = "\n".join([
+                  json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}}}),
+                  json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+                  json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+                  json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "kernel_status", "arguments": {}}}),
+              ]) + "\n"
+
+              proc = subprocess.run(
+                  [bin_path, "--profile", "agent-guard", "--workspace", temp_ws, "--data-dir", temp_data, "--mcp-stdio"],
+                  input=requests,
+                  text=True,
+                  capture_output=True,
+                  timeout=30,
+                  check=True,
+              )
+
+              lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+              assert len(lines) == 3, f"Expected 3 JSON-RPC responses, got {len(lines)}: {lines}"
+
+              resp_init = json.loads(lines[0])
+              version = resp_init["result"]["serverInfo"]["version"]
+              assert version == "0.4.0", f"Expected version 0.4.0, got {version}"
+
+              resp_tools = json.loads(lines[1])
+              tool_names = {t["name"] for t in resp_tools["result"]["tools"]}
+              expected_tools = {
+                  "workspace_read_file",
+                  "workspace_write_file",
+                  "workspace_run_command",
+                  "workspace_build_repair_loop",
+                  "workspace_adaptive_route",
+                  "kernel_status",
+                  "kernel_audit_verify",
+              }
+              assert expected_tools.issubset(tool_names), f"Missing tools: {expected_tools - tool_names}"
+
+              resp_status = json.loads(lines[2])
+              status_text = resp_status["result"]["content"][0]["text"]
+              assert "max_nodes=7" in status_text and "active_nodes=7" in status_text, f"Missing active_nodes=7 (max_nodes=7) in: {status_text}"
+              assert "tick=0" in status_text, f"Missing tick=0 in: {status_text}"
+
+              print(f"[{os.environ['OS_LABEL']}] Smoke test PASSED: version={version}, tools={len(tool_names)}, status={status_text.splitlines()[0]}")
+          finally:
+              shutil.rmtree(temp_root, ignore_errors=True)
+
+      - name: Verify staging hygiene & build ZIP
+        shell: python
+        env:
+          ZIP_NAME: ${{ matrix.zip_name }}
+        run: |
+          import hashlib, os, subprocess, zipfile
+
+          forbidden_names = {"src", "Cargo.toml", "Cargo.lock", "target", "lak_data", ".lak-data"}
+          for root, dirs, files in os.walk("staging"):
+              for d in dirs:
+                  assert d not in forbidden_names, f"Forbidden directory in staging: {os.path.join(root, d)}"
+              for f in files:
+                  assert f not in forbidden_names, f"Forbidden file in staging: {os.path.join(root, f)}"
+                  assert not f.endswith(".rs"), f"Forbidden .rs file in staging: {os.path.join(root, f)}"
+
+          zip_name = os.environ["ZIP_NAME"]
+          if os.name == "nt":
+              subprocess.run(["powershell", "-NoProfile", "-Command", f"Compress-Archive -Path staging/* -DestinationPath {zip_name} -Force"], check=True)
+          else:
+              subprocess.run(["zip", "-r", f"../{zip_name}", "."], cwd="staging", check=True)
+
+          h = hashlib.sha256()
+          with open(zip_name, "rb") as fp:
+              for chunk in iter(lambda: fp.read(65536), b""):
+                  h.update(chunk)
+          print(f"{h.hexdigest()}  {zip_name}")
+
+      - name: Upload release ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.zip_name }}
+          path: ${{ matrix.zip_name }}
+          if-no-files-found: error
+
+  package:
+    name: Checksums & Draft Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release ZIPs
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: dist
+        run: |
+          sha256sum Cicada-v0.4.0-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload SHA256SUMS.txt artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS.txt
+          path: dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Create Draft GitHub Release on tag push
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            Cicada-v0.4.0-*.zip \
+            SHA256SUMS.txt \
+            --repo "${GITHUB_REPOSITORY}" \
+            --draft \
+            --title "Cicada ${GITHUB_REF_NAME}" \
+            --notes "Cross-platform verified release of Cicada (${GITHUB_REF_NAME})."
