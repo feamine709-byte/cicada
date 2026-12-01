@@ -1,5 +1,7 @@
 # Cicada v0.4.0
 
+[![Cicada MCP server](https://glama.ai/mcp/servers/feamine709-byte/cicada/badges/score.svg)](https://glama.ai/mcp/servers/feamine709-byte/cicada)
+
 **Zero-dependency, memory-safe Rust runtime guard and MCP proxy for autonomous AI agents.**
 
 Cicada (`living_automaton_kernel`) is a self-contained local execution firewall, universal Model Context Protocol (MCP) proxy, and cryptographic flight recorder for coding agents (Claude Code, Cursor, Windsurf, Antigravity, Cline, and custom MCP clients). It runs 100% offline with zero external crates, `#![forbid(unsafe_code)]`, zero telemetry, and sub-millisecond inspection overhead.
