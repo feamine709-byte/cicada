@@ -46,7 +46,7 @@ fn parse_args() -> CliArgs {
     let mut proxy_target_bin: Option<String> = None;
     let mut proxy_target_args: Vec<String> = Vec::new();
     let mut serve_addr: Option<String> = None;
-    let mut data_dir = PathBuf::from("lak_data");
+    let mut data_dir = PathBuf::from(".cicada");
     let mut workspace_dir: Option<PathBuf> = None;
     let mut profile: Option<String> = None;
     let mut inline_cmds: Vec<String> = Vec::new();
@@ -177,7 +177,8 @@ fn parse_args() -> CliArgs {
             }
             "--help" | "-h" => {
                 println!(
-                    "Living Automaton Kernel ({}) teams={} total_cells={} MAX_NODES={}\nUsage: living_automaton_kernel [--setup [--wrap-existing]] [--monitor [--once]] [--profile <agent-guard|standard>] [--data-dir <dir>] [--workspace <project_dir>] [--teams <N>] [--allow-bin <bins>] [--allow-unsafe-shell] [--cmd-timeout <secs>] [--api-key <token>] [--cli] [--mcp-stdio] [--mcp-proxy [--prune-tools [K]] [--target <bin>] [-- <cmd> <args...>]] [--serve <addr>] [--cmd <command>]\nEnv: LAK_API_KEY=<token> (recommended fallback when --api-key is omitted, avoiding process-list exposure)",
+                    "Cicada v{} ({}) teams={} total_cells={} MAX_NODES={}\nUsage: cicada [--setup [--wrap-existing]] [--monitor [--once]] [--profile <agent-guard|standard>] [--data-dir <dir>] [--workspace <project_dir>] [--teams <N>] [--allow-bin <bins>] [--allow-unsafe-shell] [--cmd-timeout <secs>] [--api-key <token>] [--cli] [--mcp-stdio] [--mcp-proxy [--prune-tools [K]] [--target <bin>] [-- <cmd> <args...>]] [--serve <addr>] [--cmd <command>]\nEnv: CICADA_API_KEY=<token> (or legacy LAK_API_KEY=<token>; recommended fallback when --api-key is omitted, avoiding process-list exposure)",
+                    env!("CARGO_PKG_VERSION"),
                     TIER_NAME,
                     DEFAULT_TEAM_COUNT,
                     DEFAULT_TEAM_COUNT * MAX_NODES,
@@ -263,8 +264,10 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let resolved_api_key =
-        AutomatonRuntime::resolve_api_key(api_key, std::env::var("LAK_API_KEY").ok());
+    let env_api_key = std::env::var("CICADA_API_KEY")
+        .ok()
+        .or_else(|| std::env::var("LAK_API_KEY").ok());
+    let resolved_api_key = AutomatonRuntime::resolve_api_key(api_key, env_api_key);
     runtime.set_api_key(resolved_api_key);
     if let Some(ref prof) = profile {
         if let Err(e) = runtime.apply_profile(prof) {

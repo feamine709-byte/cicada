@@ -20,22 +20,22 @@ jobs:
           - runner: windows-latest
             target: x86_64-pc-windows-msvc
             os_label: windows-x64
-            bin_name: living_automaton_kernel.exe
+            bin_name: cicada.exe
             zip_name: Cicada-v0.4.0-windows-x64.zip
           - runner: macos-latest
             target: aarch64-apple-darwin
             os_label: macos-arm64
-            bin_name: living_automaton_kernel
+            bin_name: cicada
             zip_name: Cicada-v0.4.0-macos-arm64.zip
           - runner: macos-latest
             target: x86_64-apple-darwin
             os_label: macos-x64
-            bin_name: living_automaton_kernel
+            bin_name: cicada
             zip_name: Cicada-v0.4.0-macos-x64.zip
           - runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             os_label: linux-x64
-            bin_name: living_automaton_kernel
+            bin_name: cicada
             zip_name: Cicada-v0.4.0-linux-x64.zip
 
     steps:
@@ -145,7 +145,7 @@ jobs:
         run: |
           import hashlib, os, subprocess, zipfile
 
-          forbidden_names = {"src", "Cargo.toml", "Cargo.lock", "target", "lak_data", ".lak-data"}
+          forbidden_names = {"src", "Cargo.toml", "Cargo.lock", "target", "lak_data", ".lak-data", ".cicada"}
           for root, dirs, files in os.walk("staging"):
               for d in dirs:
                   assert d not in forbidden_names, f"Forbidden directory in staging: {os.path.join(root, d)}"

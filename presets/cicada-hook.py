@@ -1,6 +1,11 @@
 import json
+import os
 import subprocess
 import sys
+
+
+def cicada_binary() -> str:
+    return "cicada.exe" if os.name == "nt" else "cicada"
 
 
 def handle_post_tool_use(payload: dict) -> int:
@@ -43,11 +48,11 @@ def handle_pre_tool_use(payload: dict) -> int:
     target = tool_input.get("command") or tool_input.get("file_path") or ""
     res = subprocess.run(
         [
-            "living_automaton_kernel.exe",
+            cicada_binary(),
             "--profile",
             "agent-guard",
             "--data-dir",
-            ".lak-data",
+            ".cicada",
             "--workspace",
             ".",
             "--cmd",

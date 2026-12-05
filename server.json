@@ -12,14 +12,14 @@
     "io.modelcontextprotocol.registry/publisher-provided": {
       "license": "MIT",
       "transport": "stdio",
-      "command": "living_automaton_kernel",
+      "command": "cicada",
       "args": [
         "--profile",
         "agent-guard",
         "--workspace",
         ".",
         "--data-dir",
-        ".lak-data",
+        ".cicada",
         "--cmd-timeout",
         "30",
         "--mcp-stdio"

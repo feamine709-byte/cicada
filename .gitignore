@@ -5,6 +5,7 @@ Thumbs.db
 .env
 *.log
 *.snap
+.cicada/
 lak_data/
 .lak-data/
 *.zip

@@ -5,6 +5,10 @@ edition = "2021"
 description = "Cicada (Living Automaton Kernel) - Local Execution Firewall and Flight Recorder for AI Agents"
 license = "MIT"
 
+[[bin]]
+name = "cicada"
+path = "src/main.rs"
+
 [features]
 default = ["pod"]
 pod = []

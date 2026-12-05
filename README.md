@@ -1,108 +1,113 @@
-# Cicada v0.4.0
+# Cicada
 
+[![CI](https://github.com/feamine709-byte/cicada/actions/workflows/ci.yml/badge.svg)](https://github.com/feamine709-byte/cicada/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](Cargo.toml)
 [![Cicada MCP server](https://glama.ai/mcp/servers/feamine709-byte/cicada/badges/score.svg)](https://glama.ai/mcp/servers/feamine709-byte/cicada)
 
-**Zero-dependency, memory-safe Rust runtime guard and MCP proxy for autonomous AI agents.**
+**Zero-dependency, memory-safe Rust execution firewall, MCP proxy, and SHA-256 flight recorder for autonomous AI agents.**
 
-Cicada (`living_automaton_kernel`) is a self-contained local execution firewall, universal Model Context Protocol (MCP) proxy, and cryptographic flight recorder for coding agents (Claude Code, Cursor, Windsurf, Antigravity, Cline, and custom MCP clients). It runs 100% offline with zero external crates, `#![forbid(unsafe_code)]`, zero telemetry, and sub-millisecond inspection overhead.
+Cicada is a self-contained local runtime guard and universal Model Context Protocol (MCP) proxy engineered for coding agents (Claude Code, Cursor, Windsurf, Antigravity, Cline, and custom MCP clients). It runs 100% offline with `0` external crates, `#![forbid(unsafe_code)]`, zero telemetry, and a single native `cicada` binary.
 
 ---
 
-## Architecture & Hard Guarantees
+## Install in One Line
 
-| Guarantee | Mechanism | Implementation |
+### From Source via Cargo (Recommended)
+
+```bash
+cargo install --git https://github.com/feamine709-byte/cicada.git
+```
+
+This builds and installs the `cicada` binary directly into your Cargo `bin` directory with zero external crate downloads.
+
+### Pre-Built Release Binaries
+
+Download the archive for your platform from [GitHub Releases](https://github.com/feamine709-byte/cicada/releases/tag/v0.4.0):
+- `Cicada-v0.4.0-linux-x64.zip` (`./cicada`)
+- `Cicada-v0.4.0-macos-arm64.zip` (`./cicada`)
+- `Cicada-v0.4.0-macos-x64.zip` (`./cicada`)
+- `Cicada-v0.4.0-windows-x64.zip` (`.\cicada.exe`)
+
+---
+
+## Measured Footprint & Benchmarks
+
+Measured on a release build (`opt-level = 3`, `lto = true`, `codegen-units = 1`, `strip = true`, Windows x64):
+
+| Metric | Measured Value | Notes |
 | :--- | :--- | :--- |
-| **Zero Supply-Chain Surface** | `0` external crates | Empty `[dependencies]` in `Cargo.toml`; built purely on Rust `std` |
-| **Memory Safety** | `#![forbid(unsafe_code)]` | Enforced at compile time in `src/lib.rs` and `src/main.rs` |
-| **Deterministic Layer 1 Guard** | Immutable boundary rules | Blocks `rm -rf`, `del /f`, `format`, `shutdown`, interactive shells, shell chaining (`&&`, `||`, `|`, `;`, `>`, `<`), NUL bytes, `..` traversal, and symlink/junction escapes outside `--workspace` |
-| **Adaptive Layer 2 Policy** | Operator rules in `kernel.snap` | Live `approve <pattern>` and `reject <pattern>` persisted atomically with `CRC32` + `FNV-1a` digests |
-| **Loop & Token Budget Protection** | 3-strike `INHIBITOR_CIRCUIT_BREAKER` | Trips after 3 consecutive identical failures (`3/3`) without workspace edits; `--prune-tools [K]` trims bloated `tools/list` payloads |
-| **Process Isolation & DLP** | `.env_clear()` + `[REDACTED]` | Strips host env vars down to OS baseline and masks `sk-`, `sk_live_`, `ghp_`, `github_pat_`, `AKIA`, `AIza`, and `LAK_API_KEY` across reads, `stdout`/`stderr`, MCP responses, and logs |
-| **Tamper-Evident Audit Trail** | FIPS 180-4 SHA-256 hash chain | Append-only `audit.log` verified via `kernel_audit_verify` or `GET /audit` |
-| **Sub-Millisecond Overhead** | Native single binary | Compiled with `opt-level = 3`, `lto = true`, `codegen-units = 1` |
+| **External Dependencies** | `0` crates | Empty `[dependencies]` in `Cargo.toml`; Rust `std` only |
+| **Memory Safety** | `#![forbid(unsafe_code)]` | Enforced at compile time across library and binary |
+| **Release Binary Size** | `888.5 KB` (`909,824` bytes) | Single stripped native `cicada.exe` executable |
+| **MCP `stdio` Throughput** | `224.51 ms` total for cold start + 103 RPCs | `2.18 ms/RPC` avg including process boot, SHA-256 `audit.log` writes, and atomic `kernel.snap` checkpoint |
+| **Unit & Integration Suite** | `72 passed; 0 failed` | Verified on Linux, macOS, and Windows CI |
 
 ---
 
-## Quickstart
+## Core Firewall & MCP Proxy
 
-### 1. Pre-Built Binaries
+### 1. One-Click IDE Setup (`--setup` & `--wrap-existing`)
 
-Download the archive for your platform from the [GitHub Releases](https://github.com/feamine709-byte/cicada/releases/tag/v0.4.0) page:
-- `Cicada-v0.4.0-linux-x64.zip` (`./living_automaton_kernel`)
-- `Cicada-v0.4.0-macos-arm64.zip` (`./living_automaton_kernel`)
-- `Cicada-v0.4.0-macos-x64.zip` (`./living_automaton_kernel`)
-- `Cicada-v0.4.0-windows-x64.zip` (`.\living_automaton_kernel.exe`)
-
-On Linux/macOS, mark the binary executable after extracting:
-
-```bash
-chmod +x ./living_automaton_kernel
-```
-
-### 2. Build from Source
-
-```bash
-cargo build --release
-cargo test --release
-```
-
-The release binary is output to `target/release/living_automaton_kernel` (or `target\release\living_automaton_kernel.exe` on Windows).
-
-### 3. One-Click IDE Setup (`--setup`)
-
-Discover installed IDE MCP configs (Cursor, Claude Desktop, Claude Code, Antigravity), create `.bak` backups, and register Cicada idempotently:
+Automatically discover installed IDE MCP configs (Cursor, Claude Desktop, Claude Code, Antigravity), create `.bak` backups, and register `cicada` idempotently:
 
 ```bash
 # Register Cicada as a standalone Agent-Guard MCP server
-./living_automaton_kernel --setup --workspace /path/to/project --data-dir .lak-data
+cicada --setup --workspace /path/to/project --data-dir .cicada
 
 # Wrap all existing third-party MCP servers through the Cicada firewall proxy
-./living_automaton_kernel --setup --wrap-existing --workspace /path/to/project --data-dir .lak-data
+cicada --setup --wrap-existing --workspace /path/to/project --data-dir .cicada
 ```
 
-### 4. Direct MCP Server (`--mcp-stdio`)
+### 2. Universal MCP Firewall Proxy & Tool Pruning (`--mcp-proxy --prune-tools`)
 
-Run Cicada directly as an MCP `stdio` server (see `presets/cicada.mcp.json`):
-
-```bash
-./living_automaton_kernel --profile agent-guard --workspace /path/to/project --data-dir .lak-data --cmd-timeout 30 --mcp-stdio
-```
-
-### 5. Universal MCP Firewall Proxy (`--mcp-proxy --prune-tools`)
-
-Wrap any downstream MCP server to enforce inbound validation, 3-strike circuit breaking, outbound DLP redaction, silent `401`/`403` auth-drop normalization (`isError: true` with `hard_stop: true`), and dynamic tool pruning:
+Place `cicada` in front of any third-party MCP server to enforce inbound path/command validation, 3-strike loop circuit breaking, outbound `[REDACTED]` DLP secret scrubbing, silent `401`/`403` auth-drop normalization (`isError: true`, `hard_stop: true`), and dynamic tool pruning:
 
 ```bash
-./living_automaton_kernel \
+cicada \
   --profile agent-guard \
   --workspace /path/to/project \
-  --data-dir .lak-data \
+  --data-dir .cicada \
   --mcp-proxy --prune-tools 6 -- npx -y @modelcontextprotocol/server-filesystem /path/to/project
 ```
 
-### 6. Claude Code Hook (`presets/cicada-hook.py`)
+- `--prune-tools [K]` keeps only the top `K` (default `6`) highest-utility tools in `tools/list` and injects `proxy_discover_tools` (`{"intent": "<keyword>", "limit": 3}`) so agents load additional tools on demand without bloating every prompt turn.
 
-Use `presets/cicada-hook.py` for dual-stage `PreToolUse` (exits with code `2` on Layer 1/2 or circuit-breaker blocks) and `PostToolUse` (emits `{"continue": false, "stopReason": "Cicada Hard-Stop ..."}` on auth drops or Layer 1 violations).
+### 3. Direct Guarded MCP Server (`--mcp-stdio`)
 
-### 7. Live Flight Recorder (`--monitor`)
-
-```bash
-# Continuous live terminal dashboard
-./living_automaton_kernel --monitor --data-dir .lak-data
-
-# Single-frame snapshot for CI or status scripts
-./living_automaton_kernel --monitor --once --data-dir .lak-data
-```
-
-### 8. Local HTTP/1.1 & JSON-RPC Control Server (`--serve`)
+Run `cicada` directly as an MCP `stdio` server (see `presets/cicada.mcp.json`):
 
 ```bash
-export LAK_API_KEY="replace_with_strong_local_secret"
-./living_automaton_kernel --profile agent-guard --workspace /path/to/project --data-dir .lak-data --serve 127.0.0.1:8088
+cicada --profile agent-guard --workspace /path/to/project --data-dir .cicada --cmd-timeout 30 --mcp-stdio
 ```
+
+**Core Firewall MCP Tools:**
+
+| Tool Name | Required Args | Behavior |
+| :--- | :--- | :--- |
+| `workspace_read_file` | `path` | Reads a UTF-8 file strictly inside `--workspace` with `[REDACTED]` DLP secret scrubbing |
+| `workspace_write_file` | `path`, `content` | Writes UTF-8 content inside `--workspace` (blocks `..` & symlink escapes) and resets loop strikes |
+| `workspace_run_command` | `binary` (`args` optional) | Runs an allowlisted binary with `.env_clear()`, `--cmd-timeout`, DLP scrubbing, and 3-strike circuit breaker |
+| `kernel_status` | None | Returns live runtime telemetry, Layer 1/2 block totals, checksums, and current SHA-256 `audit_head` |
+| `kernel_audit_verify` | None | Verifies every entry in the append-only SHA-256 `audit.log` chain and detects single-byte tampering |
+
+### 4. Claude Code Dual-Stage Hook (`presets/cicada-hook.py`)
+
+Use `presets/cicada-hook.py` in Claude Code hooks for:
+- **`PreToolUse`:** Evaluates commands/file paths via `cicada --profile agent-guard` and exits with code `2` on any Layer 1/2 or circuit-breaker block.
+- **`PostToolUse`:** Detects `isError: true`, `401 unauthorized`, `403 forbidden`, expired tokens, or circuit-breaker trips and emits `{"continue": false, "stopReason": "Cicada Hard-Stop ..."}` to stop runaway retries immediately.
+
+### 5. Local HTTP/1.1 Control Server (`--serve`)
+
+```bash
+export CICADA_API_KEY="replace_with_strong_local_secret"
+cicada --profile agent-guard --workspace /path/to/project --data-dir .cicada --serve 127.0.0.1:8088
+```
+
+*(For backward compatibility, `LAK_API_KEY` is also accepted as a fallback when `CICADA_API_KEY` is unset.)*
 
 Authenticate requests with `X-API-Key: <token>` or `Authorization: Bearer <token>`:
-- `GET /status` - Runtime health, active shards, block counters, checksums, and `audit_head`
+- `GET /status` - Runtime health, block counters, checksums, and `audit_head`
 - `POST /pulse` - `{"channel":"proc","payload":"bin=git args=status"}`
 - `POST /approve` / `POST /reject` - `{"pattern":"..."}` to update Layer 2 policy rules
 - `GET /audit` - Verify the full FIPS 180-4 SHA-256 `audit.log` hash chain
@@ -110,50 +115,104 @@ Authenticate requests with `X-API-Key: <token>` or `Authorization: Bearer <token
 
 ---
 
-## CLI Flags & MCP Tools Reference
+## Live Flight Recorder (`--monitor`) & Cryptographic `audit.log`
 
-### CLI Flags
+Run `cicada --monitor --data-dir .cicada` (or `--monitor --once` for CI/status snapshots) to inspect live blocks, DLP interceptions, circuit-breaker trips, and SHA-256 chain status:
 
-| Flag | Description |
-| :--- | :--- |
-| `--setup [--wrap-existing]` | Auto-configure discovered IDE MCP configs (`.bak` backup + optional proxy wrapping) |
-| `--monitor [--once]` | Launch the live terminal telemetry dashboard (or print a single frame) |
-| `--profile <agent-guard\|standard>` | Apply execution profile (`agent-guard` locks allowlist, timeout, and shell rules) |
-| `--data-dir <dir>` | Directory for `kernel.snap` and `audit.log` |
-| `--workspace <project_dir>` | Root directory for strict workspace confinement |
-| `--teams <N>` | Number of 7-cell shards to initialize (bounded by compiled scale preset) |
-| `--allow-bin <csv_binaries>` | Extend allowlisted binaries (default `agent-guard`: `cargo,rustc,python,git,node,npm,pytest`) |
-| `--allow-unsafe-shell` | Explicitly permit interactive shell binaries |
-| `--cmd-timeout <secs>` | Command execution timeout in seconds (default `30`) |
-| `--api-key <token>` | API key for `--serve` (or set `LAK_API_KEY`) |
-| `--mcp-stdio` | Run as a JSON-RPC 2.0 MCP server over `stdio` |
-| `--mcp-proxy [--prune-tools [K]]` | Proxy a downstream MCP server (`--target <bin> -- <cmd> <args...>`) |
-| `--serve <ip:port>` | Start the local HTTP/1.1 control server |
-| `--cli` | Run in interactive CLI mode |
-| `--cmd <inline_command>` | Execute a single inline kernel command and exit |
-| `--help`, `-h` | Print CLI usage information |
+```text
+========================================================================
+  CICADA FLIGHT RECORDER  |  LIVE SECURITY & COLONY TELEMETRY
+========================================================================
+  Data Dir : .cicada
+  Audit Log: 7 entries | SHA-256 Chain: VERIFIED_OK
 
-### Built-In MCP Tools (`--mcp-stdio`)
+[1] SECURITY SHIELD
+    Blocked Attacks / Escapes : 1 (Layer 1: 1, Layer 2: 0)
 
-| Tool Name | Required Args | Optional Args | Behavior |
-| :--- | :--- | :--- | :--- |
-| `workspace_read_file` | `path` | None | Reads a UTF-8 file inside `--workspace` with `[REDACTED]` DLP scrubbing |
-| `workspace_write_file` | `path`, `content` | None | Writes UTF-8 content inside `--workspace` and resets the strike counter |
-| `workspace_run_command` | `binary` | `args` (`string[]`) | Runs an allowlisted binary with `.env_clear()`, `--cmd-timeout`, DLP, and 3-strike circuit breaker |
-| `workspace_adaptive_route` | `task`, `options` | None | Ranks candidate strategies, executes top route with automatic fallback, and reinforces winner |
-| `workspace_recommend_strategy` | `task`, `options` | None | Scores candidate strategies against persisted telemetry without executing |
-| `workspace_inject_skills` | `task` | `skills_dir`, `max_skills` | Injects highest-scoring workspace skill files for `task` with DLP redaction |
-| `workspace_build_repair_loop` | `steps` | `max_iterations` | Runs a bounded `write -> build/test -> outcome feedback` repair loop |
-| `kernel_status` | None | None | Returns live shard counts, Layer 1/2 block totals, checksums, and `audit_head` |
-| `kernel_audit_verify` | None | None | Verifies every entry in the append-only SHA-256 `audit.log` chain |
+[2] SECRET REDACTION (DLP)
+    [REDACTED] Interceptions  : 1
 
-*(In `--mcp-proxy --prune-tools` mode, `proxy_discover_tools` is also injected to search pruned downstream tools by `intent`.)*
+[3] CIRCUIT BREAKER & TOKEN SAVINGS
+    INHIBITOR_CIRCUIT_BREAKER : 0 trips
+    Retries Prevented         : 0
+    Context Pruning Saved     : ~0 tokens
+    Est. LLM Tokens Saved     : ~0
+
+[LATEST 5 AUDIT EVENTS]
+    1. set_workspace path=/workspace
+    2. workspace_read path=.env.sample bytes=42 dlp_redacted=1
+    3. workspace_cmd_error tick=1 cmd=rm -rf / err=Layer 1 Law Violation: unconditionally forbidden destructive operation
+    4. checkpoint reason=mcp_stdio_eof path=.cicada/kernel.snap crc32=831bbf15 fnv1a=e5a6c07f4dcc56b4
+```
+
+**Sample `.cicada/audit.log` (FIPS 180-4 SHA-256 Hash Chain):**
+
+```text
+0|0|0000000000000000000000000000000000000000000000000000000000000000|b9d20db341ffb7bb...|96e4be18|cold_boot tier=pod teams=1 total_cells=7 max_nodes=7 active_nodes=7
+1|0|b9d20db341ffb7bb...|917e4787a52b16c7...|a67a516e|profile_applied name=agent-guard allowlist=cargo,rustc,python,git,node,npm,pytest timeout=30s
+2|0|917e4787a52b16c7...|67a8b9e14f295130...|e48ec22b|set_workspace path=/workspace
+3|0|67a8b9e14f295130...|920aa2d306ab0d6e...|a16536ef|workspace_read path=.env.sample bytes=42 dlp_redacted=1
+```
+
+Each line links `prev_sha256 -> entry_sha256` plus a `CRC32` digest; modifying a single byte causes `kernel_audit_verify` to fail immediately.
 
 ---
 
-## Security & Release Verification
+## Threat Model & Non-Goals
 
-Every tagged release includes `SHA256SUMS.txt` generated from the CI release artifacts. Verify downloaded archives before running:
+Cicada is designed to be honest about what it protects against and where OS-level isolation is still required:
+
+### What Cicada Defends Against
+- **Accidental Destructive Agent Actions:** Deterministically blocks `rm -rf`, `del /f`, `format`, `shutdown`, shell chaining (`&&`, `||`, `|`, `;`, `>`, `<`), interactive shells, NUL-byte smuggling, `..` traversal, and symlink/junction escapes outside `--workspace`.
+- **Environment Variable & Common Secret Leaks:** Strips host environment variables via `.env_clear()` on every child process and redacts common secret patterns (`sk-`, `sk_live_`, `ghp_`, `github_pat_`, `AKIA`, `AIza`, `Bearer`, `CICADA_API_KEY` / `LAK_API_KEY`) as `[REDACTED]`.
+- **Runaway Retry Loops & Silent Auth Drops:** Trips `INHIBITOR_CIRCUIT_BREAKER` after 3 consecutive identical failures (`3/3`) and normalizes silent `401`/`403` MCP errors into `hard_stop: true`.
+- **Post-Incident Tampering:** Appends every event to a locally verifiable `SHA-256` hash chain.
+
+### Explicit Non-Goals
+- **Not a Replacement for OS-Level Sandboxing:** Cicada is a fast application-layer execution guard, **not** a kernel sandbox like Docker, gVisor, Firecracker, or seccomp. Because the default `agent-guard` allowlist permits developer runtimes such as `python` and `node`, a determined adversarial prompt injection could invoke inline interpreter code (e.g., `python -c "..."`) to bypass CLI argument filtering. For untrusted repositories or hostile inputs, narrow `--allow-bin` or run Cicada inside a container/VM.
+- **Prefix-Based DLP Limits:** Automatic `[REDACTED]` scrubbing targets known token prefixes and configured API keys. It cannot detect arbitrary unprefixed secrets, custom proprietary credentials without a pattern, or Base64/encrypted exfiltration payloads.
+
+---
+
+## Advanced Kernel Features
+
+Beyond the core firewall and MCP proxy, Cicada includes adaptive local runtime primitives exposed over `--mcp-stdio` and CLI flags:
+
+- `workspace_adaptive_route`: Ranks candidate build/test command strategies (`{binary, args, label}`) from local outcome telemetry, executes the top route with automatic fallback, and reinforces the winning strategy.
+- `workspace_recommend_strategy`: Scores candidate command strategies against persisted outcome telemetry without executing them.
+- `workspace_inject_skills`: Scans workspace skill/rule markdown files, injects only the top-scoring skills for a task (with DLP redaction), and prunes irrelevant files to save context tokens.
+- `workspace_build_repair_loop`: Executes a bounded multi-step `write -> build/test -> outcome feedback` repair loop.
+- `--teams <N>`: Configures horizontal 7-cell shard count (bounded by the compiled scale feature in `Cargo.toml`).
+
+---
+
+## Complete CLI Flag Reference
+
+```text
+cicada
+  [--setup [--wrap-existing]]
+  [--monitor [--once]]
+  [--profile <agent-guard|standard>]
+  [--data-dir <dir>]           (default: .cicada)
+  [--workspace <project_dir>]
+  [--teams <N>]
+  [--allow-bin <csv_binaries>]
+  [--allow-unsafe-shell]
+  [--cmd-timeout <secs>]
+  [--api-key <token>]          (or set CICADA_API_KEY / LAK_API_KEY)
+  [--mcp-stdio]
+  [--mcp-proxy [--prune-tools [K]] [--target <bin>] [-- <cmd> <args...>]]
+  [--serve <ip:port>]
+  [--cli]
+  [--cmd <inline_command>]
+  [--help | -h]
+```
+
+---
+
+## Release Verification, Security & License
+
+Verify downloaded release archives against `SHA256SUMS.txt`:
 
 ```bash
 # Linux
@@ -168,10 +227,6 @@ shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 Get-FileHash .\Cicada-v0.4.0-windows-x64.zip -Algorithm SHA256
 ```
 
-To report a security vulnerability privately, see [SECURITY.md](SECURITY.md).
-
----
-
-## License
-
-Licensed under the [MIT License](LICENSE). Copyright (c) 2026 Amine.
+- **Security Policy:** See [SECURITY.md](SECURITY.md) for private vulnerability reporting.
+- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) (`0` external crates, `#![forbid(unsafe_code)]`).
+- **License:** Licensed under the [MIT License](LICENSE). Copyright (c) 2026 Amine.

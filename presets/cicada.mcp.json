@@ -1,11 +1,11 @@
 {
   "mcpServers": {
     "cicada-guard": {
-      "command": "living_automaton_kernel.exe",
+      "command": "cicada",
       "args": [
         "--profile", "agent-guard",
         "--workspace", ".",
-        "--data-dir", ".lak-data",
+        "--data-dir", ".cicada",
         "--cmd-timeout", "30",
         "--mcp-stdio"
       ]

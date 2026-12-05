@@ -792,10 +792,7 @@ impl McpStdioHandler {
                     (
                         "serverInfo".to_string(),
                         JsonValue::Object(vec![
-                            (
-                                "name".to_string(),
-                                JsonValue::Str("living_automaton_kernel".to_string()),
-                            ),
+                            ("name".to_string(), JsonValue::Str("cicada".to_string())),
                             (
                                 "version".to_string(),
                                 JsonValue::Str(SERVER_VERSION.to_string()),
