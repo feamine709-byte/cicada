@@ -210,6 +210,24 @@ cicada
 
 ---
 
+## Running Production Client Workflows? Meet Pulpo
+
+Cicada is the free MIT-licensed core for local coding agents and MCP servers. If you run production **n8n**, **Make**, or multi-client **MCP** automation workflows for paying clients, **[Pulpo](https://feamine709-byte.github.io)** is the commercial production edition built on the same zero-dependency, `#![forbid(unsafe_code)]` Rust philosophy:
+
+| Capability | Cicada (MIT Open Source) | Pulpo (Commercial Production) |
+| :--- | :--- | :--- |
+| **Primary Target** | Local coding agents (Claude Code, Cursor, MCP) | Production `n8n`, `Make`, and multi-client agency workflows |
+| **Runtime Footprint** | Single Rust binary, `0` external crates | `~677 KB` Linux / `~520 KB` Windows, `0.89-1.14 MB` RAM, `0` crates |
+| **Loop & Rate-Limit Defense** | 3-strike CLI/MCP circuit breaker | `<4ms` hit-3 mutating loop kill + per-workflow `X-Shield-Channel` isolation |
+| **LLM Auto-Failover** | MCP proxy normalization (`401`/`403`) | Automatic OpenAI/Anthropic failover on `429`/`5xx` + Boiling-Frog EMA latency drift |
+| **Shadow ROI Audit** | Local `--monitor` telemetry | `--simulate` + `--report` passive USD waste calculator (zero live blocking) |
+| **Privacy & Audit** | `[REDACTED]` DLP + `SHA-256` `audit.log` | Zero-Prompt Disk Storage (GDPR/PDPA ZDR) + offline `SHA-256` `--verify-audit` |
+
+- **Evaluate Risk-Free:** Start with a `$300` 30-day pilot (100% credited toward the `$2,400/yr` license, backed by a 14-day refund guarantee) or request a free 48-hour `--simulate` shadow audit.
+- **Links:** [Official Website](https://feamine709-byte.github.io) | [Pulpo vs LiteLLM / agentgateway / Bifrost](https://feamine709-byte.github.io/pulpo-vs-litellm.html) | [Pulpo Docs](https://github.com/feamine709-byte/pulpo)
+
+---
+
 ## Release Verification, Security & License
 
 Verify downloaded release archives against `SHA256SUMS.txt`:
