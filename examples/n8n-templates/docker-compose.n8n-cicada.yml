@@ -1,0 +1,11 @@
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    ports: ["5678:5678"]
+    environment: ["CICADA_API_KEY=${CICADA_API_KEY}"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+  cicada:
+    image: debian:bookworm-slim
+    volumes: ["./cicada:/usr/local/bin/cicada:ro", "./.cicada:/data/.cicada"]
+    command: ["cicada", "--profile", "agent-guard", "--data-dir", "/data/.cicada", "--serve", "0.0.0.0:8069"]
+    ports: ["127.0.0.1:8069:8069"]
