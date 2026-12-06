@@ -5,9 +5,9 @@
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](Cargo.toml)
 [![Cicada MCP server](https://glama.ai/mcp/servers/feamine709-byte/cicada/badges/score.svg)](https://glama.ai/mcp/servers/feamine709-byte/cicada)
 
-**Zero-dependency, memory-safe Rust execution firewall, MCP proxy, and SHA-256 flight recorder for autonomous AI agents.**
+**Zero-dependency, memory-safe Rust (`0` external crates, `#![forbid(unsafe_code)]`) execution firewall, MCP proxy, and SHA-256 flight recorder for autonomous AI agents (`n8n`, `Make`, `MCP`).**
 
-Cicada is a self-contained local runtime guard and universal Model Context Protocol (MCP) proxy engineered for coding agents (Claude Code, Cursor, Windsurf, Antigravity, Cline, and custom MCP clients). It runs 100% offline with `0` external crates, `#![forbid(unsafe_code)]`, zero telemetry, and a single native `cicada` binary.
+Cicada is the free MIT-licensed open-source core providing deterministic runtime loop & `429` guardrails, Zero-Prompt Disk Storage, `[REDACTED]` DLP secret scrubbing, and offline-verifiable `SHA-256` audit logging in a single native `cicada` binary. For commercial production agency deployments (including `~677 KB` Linux / `~520 KB` Windows ZDR failover proxy and Boiling-Frog EMA latency drift protection), see **[Pulpo](https://feamine709-byte.github.io)** ([Pulpo vs LiteLLM](https://feamine709-byte.github.io/pulpo-vs-litellm.html)).
 
 ---
 
