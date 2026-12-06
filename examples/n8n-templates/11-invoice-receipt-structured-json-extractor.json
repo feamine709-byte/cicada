@@ -1,0 +1,165 @@
+{
+  "name": "11 - Invoice & Receipt Extractor with Arithmetic Verification",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Invoice & Receipt JSON Extractor + Math Audit\n\nTurns raw OCR / PDF text from invoices into clean accounting JSON:\n1. Extracts `vendor`, `invoice_number`, `date`, `currency`, `line_items[]`, `subtotal`, `tax`, and `total`.\n2. Runs deterministic JS math verification (`abs((subtotal + tax) - total) <= 0.02`) so LLM hallucinations NEVER silently corrupt your bookkeeping!\n3. Flags discrepancies with `needs_manual_review: true`.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-11",
+      "name": "Invoice Parser Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "parse-invoice-json",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-11",
+      "name": "Invoice Text Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "parse-invoice-json"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "'finance-invoice-parser'"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'gpt-4o-mini',\n  response_format: { type: 'json_object' },\n  messages: [\n    { role: 'system', content: 'Extract invoice fields strictly as JSON: { vendor: string, invoice_number: string, invoice_date: \"YYYY-MM-DD\", currency: \"USD\"|\"EUR\"|string, line_items: [{ description: string, qty: number, unit_price: number, amount: number }], subtotal: number, tax: number, total: number }.' },\n    { role: 'user', content: String($json.body?.invoice_text || $json.body?.text || '').slice(0, 12000) }\n  ]\n}) }}"
+      },
+      "id": "llm-11",
+      "name": "Extract Invoice Fields (JSON)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let inv = {};\ntry { inv = JSON.parse($input.first().json.choices?.[0]?.message?.content || '{}'); } catch (e) { inv = {}; }\nconst items = Array.isArray(inv.line_items) ? inv.line_items : [];\nconst computedLines = items.reduce((sum, it) => sum + Number(it.amount || 0), 0);\nconst subtotal = Number(inv.subtotal || computedLines || 0);\nconst tax = Number(inv.tax || 0);\nconst total = Number(inv.total || 0);\nconst expectedTotal = Number((subtotal + tax).toFixed(2));\nconst mathDelta = Number(Math.abs(expectedTotal - total).toFixed(2));\nconst mathValid = mathDelta <= 0.02 && total > 0;\n\nreturn [{\n  json: {\n    ...inv,\n    verification: {\n      computed_line_sum: Number(computedLines.toFixed(2)),\n      expected_total: expectedTotal,\n      math_delta: mathDelta,\n      math_valid: mathValid,\n      needs_manual_review: !mathValid\n    }\n  }\n}];"
+      },
+      "id": "verify-11",
+      "name": "Verify Invoice Arithmetic",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-11",
+      "name": "Return Verified Invoice JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        340
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Invoice Text Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Invoice Fields (JSON)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Invoice Fields (JSON)": {
+      "main": [
+        [
+          {
+            "node": "Verify Invoice Arithmetic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Invoice Arithmetic": {
+      "main": [
+        [
+          {
+            "node": "Return Verified Invoice JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "finance"
+    },
+    {
+      "name": "invoice"
+    },
+    {
+      "name": "ocr"
+    },
+    {
+      "name": "accounting"
+    }
+  ]
+}

@@ -1,0 +1,291 @@
+{
+  "name": "04 - Multi-Provider LLM Fallback Router (OpenAI to Anthropic/OpenRouter)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Multi-Provider LLM Fallback Router\n\nEliminates single-provider downtime in production n8n workflows:\n1. Sends requests to Primary LLM (default: local Cicada/Pulpo proxy or OpenAI).\n2. On timeout, 429, or 5xx failure, automatically routes to Fallback provider (OpenRouter / Anthropic).\n3. Returns normalized JSON including `provider_used` and `latency_ms`.\n\nEnv vars: `LLM_BASE_URL`, `OPENAI_API_KEY`, `FALLBACK_BASE_URL`, `FALLBACK_API_KEY`, `PULPO_AUTH_KEY`.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-04",
+      "name": "Fallback Router Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "llm-resilient-chat",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-04",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "llm-resilient-chat"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || {};\nreturn [{\n  json: {\n    started_at: Date.now(),\n    channel: body.channel || 'n8n-fallback-router',\n    primary_model: body.model || 'gpt-4o-mini',\n    fallback_model: body.fallback_model || 'anthropic/claude-3.5-sonnet',\n    system_prompt: body.system || 'You are a reliable production assistant.',\n    user_prompt: String(body.prompt || 'Reply with OK').trim()\n  }\n}];"
+      },
+      "id": "prep-04",
+      "name": "Prepare Request & Timestamp",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        420,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 20000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "={{ $json.channel }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: $json.primary_model,\n  messages: [\n    { role: 'system', content: $json.system_prompt },\n    { role: 'user', content: $json.user_prompt }\n  ]\n}) }}"
+      },
+      "id": "primary-04",
+      "name": "Primary LLM Call",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        340
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const orig = $('Prepare Request & Timestamp').item.json;\nconst res = $input.first().json;\nreturn [{\n  json: {\n    status: 'ok',\n    provider_used: 'primary',\n    model: res.model || orig.primary_model,\n    latency_ms: Date.now() - orig.started_at,\n    reply: res.choices?.[0]?.message?.content || ''\n  }\n}];"
+      },
+      "id": "fmt-primary-04",
+      "name": "Format Primary Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.FALLBACK_BASE_URL || 'https://openrouter.ai/api/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 25000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.FALLBACK_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "={{ $('Prepare Request & Timestamp').item.json.channel + '-fallback' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: $('Prepare Request & Timestamp').item.json.fallback_model,\n  messages: [\n    { role: 'system', content: $('Prepare Request & Timestamp').item.json.system_prompt },\n    { role: 'user', content: $('Prepare Request & Timestamp').item.json.user_prompt }\n  ]\n}) }}"
+      },
+      "id": "fallback-04",
+      "name": "Fallback LLM Call (OpenRouter)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        460
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const orig = $('Prepare Request & Timestamp').item.json;\nconst res = $input.first().json;\nreturn [{\n  json: {\n    status: 'ok_failover',\n    provider_used: 'fallback',\n    model: res.model || orig.fallback_model,\n    latency_ms: Date.now() - orig.started_at,\n    reply: res.choices?.[0]?.message?.content || ''\n  }\n}];"
+      },
+      "id": "fmt-fallback-04",
+      "name": "Format Fallback Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-ok-04",
+      "name": "Respond JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'error', reason: 'Primary and fallback LLM providers failed', timestamp: new Date().toISOString() }) }}",
+        "options": {
+          "responseCode": 503
+        }
+      },
+      "id": "resp-err-04",
+      "name": "Respond Both Failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1220,
+        580
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Request & Timestamp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Request & Timestamp": {
+      "main": [
+        [
+          {
+            "node": "Primary LLM Call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Primary LLM Call": {
+      "main": [
+        [
+          {
+            "node": "Format Primary Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback LLM Call (OpenRouter)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Primary Response": {
+      "main": [
+        [
+          {
+            "node": "Respond JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback LLM Call (OpenRouter)": {
+      "main": [
+        [
+          {
+            "node": "Format Fallback Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Both Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Fallback Response": {
+      "main": [
+        [
+          {
+            "node": "Respond JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "cicada"
+    },
+    {
+      "name": "llm-failover"
+    },
+    {
+      "name": "resilience"
+    }
+  ]
+}

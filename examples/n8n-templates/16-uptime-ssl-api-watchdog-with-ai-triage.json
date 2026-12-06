@@ -1,0 +1,229 @@
+{
+  "name": "16 - Multi-Endpoint Uptime & Latency Watchdog",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Multi-Endpoint Uptime & Latency Watchdog\n\nRuns every 5 minutes without needing a paid SaaS uptime monitor:\n- Checks your list of critical URLs / API health endpoints.\n- Flags HTTP errors (`>= 400`), connection failures, or slow responses (`> 2000 ms`).\n- Dispatches a clean incident alert to Slack/Telegram/Discord only when a service degrades.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-16",
+      "name": "Uptime Watchdog Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/5 * * * *"
+            }
+          ]
+        }
+      },
+      "id": "sched-16",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        180,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = ($env.WATCHDOG_URLS || 'https://feamine709-byte.github.io/,https://api.github.com/zen');\nconst urls = raw.split(',').map((u) => u.trim()).filter(Boolean);\nreturn urls.map((url) => ({ json: { url, started_at: Date.now() } }));"
+      },
+      "id": "targets-16",
+      "name": "Define Monitored Endpoints",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "options": {
+          "timeout": 8000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "probe-16",
+      "name": "Probe Endpoint",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        340
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst targets = $('Define Monitored Endpoints').all();\nconst alerts = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const res = items[i].json || {};\n  const t = targets[i]?.json || {};\n  const latency = Date.now() - (t.started_at || Date.now());\n  const err = res.error || res.statusCode >= 400;\n  if (err || latency > 2000) {\n    alerts.push({\n      url: t.url,\n      status: res.statusCode || 'TIMEOUT_OR_ERROR',\n      latency_ms: latency,\n      reason: res.error?.message || (latency > 2000 ? 'High latency (>2000ms)' : 'HTTP error')\n    });\n  }\n}\n\nreturn [{\n  json: {\n    has_incident: alerts.length > 0,\n    checked_count: items.length,\n    incident_count: alerts.length,\n    alerts,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "eval-16",
+      "name": "Evaluate Status & Latency",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-if-16",
+              "leftValue": "={{ $json.has_incident }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-16",
+      "name": "Any Incident Detected?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFY_WEBHOOK_URL || 'https://hooks.slack.com/services/REPLACE/ME/NOW' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  text: '[UPTIME ALERT] ' + $json.incident_count + '/' + $json.checked_count + ' endpoints degraded:\\n' + $json.alerts.map((a) => '- ' + a.url + ' (' + a.status + ', ' + a.latency_ms + 'ms): ' + a.reason).join('\\n')\n}) }}"
+      },
+      "id": "alert-16",
+      "name": "Send Incident Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1480,
+        260
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Define Monitored Endpoints",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Define Monitored Endpoints": {
+      "main": [
+        [
+          {
+            "node": "Probe Endpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Probe Endpoint": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Status & Latency",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Status & Latency": {
+      "main": [
+        [
+          {
+            "node": "Any Incident Detected?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Incident Detected?": {
+      "main": [
+        [
+          {
+            "node": "Send Incident Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "devops"
+    },
+    {
+      "name": "monitoring"
+    },
+    {
+      "name": "uptime"
+    },
+    {
+      "name": "alerts"
+    }
+  ]
+}

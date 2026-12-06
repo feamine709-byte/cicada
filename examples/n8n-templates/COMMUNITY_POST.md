@@ -1,26 +1,22 @@
-# Free n8n Templates: Stop Mutating AI Agent Loops & Isolate Multi-Client Workflows (Zero-Dependency Rust)
+# 20 Free Production n8n Templates (MIT License) + Zero-Dependency Rust AI Guardrails
 
-If you self-host **n8n** workflows with AI Agents or OpenAI-compatible HTTP nodes, two failure modes tend to show up in production:
+If you self-host **n8n** workflows for AI agents, customer support, B2B lead enrichment, RAG pipelines, or DevOps monitoring, we just published a free **20-template MIT-licensed production library** ready to import directly into n8n with zero paid community plugins and zero hardcoded credentials.
 
-1. **Mutating retry loops:** An agent repeats a slightly modified failing tool call or prompt over and over. Static `Wait` nodes do not stop the loop, and your API balance drains silently overnight.
-2. **Cross-client blast radius:** When one client's WhatsApp or lead-qualification workflow starts failing or looping, shared rate limiters can throttle healthy workflows or false-block short human replies like `"yes"` or `"ok"`.
+## What Is Included (20 Importable JSON Workflows)
 
-We built two importable n8n workflow templates paired with **Cicada** (free, MIT-licensed, `0` external crates, `#![forbid(unsafe_code)]` Rust binary):
+1. **AI Agent Safety & Resilience (01-05):** Loop & `429` Shield, Multi-Client WhatsApp Session Isolation (`X-Shield-Channel` + `X-Session-Id`), Daily Shadow Savings Digest, Multi-Provider OpenAI -> Anthropic/OpenRouter Fallback Router, and Pre-LLM Prompt Injection & PII DLP Redaction Gate.
+2. **Support, Messaging & Sales (06-10):** Telegram AI Assistant with Per-Chat Isolation, AI Email Triage & Draft Responder, B2B Lead Enrichment & ICP Scorer, Support Ticket Auto-Router & SLA Escalator, and Voice Note -> Action Items Extractor.
+3. **RAG, Finance & Legal (11-14):** Invoice JSON Extractor with Deterministic Math Verification, Website -> Overlap-Chunked RAG & Embeddings Pipeline, Meeting Transcript -> CRM Notes & Follow-Up Email, and B2B Contract Clause Risk Scanner.
+4. **DevOps & Security (15-17):** Automated GitHub PR Security & Diff Reviewer, Multi-Endpoint Uptime & Latency Watchdog, and Error Log Stack-Trace Root-Cause Triage with Local Secret Scrubbing.
+5. **Growth & Intelligence (18-20):** Daily Hacker News / Tech Briefing Curator, Article -> X Thread / LinkedIn / Newsletter Repurposer, and Competitor Pricing & Changelog Monitor (FNV-1a hash diffing so zero LLM tokens are wasted on unchanged pages).
 
-- **Template 1 (`01-cicada-n8n-loop-429-shield.json`):** Routes LLM calls through a local `http://127.0.0.1:8069/v1/chat/completions` proxy with an explicit error-output branch that catches `HTTP 429` guardrail blocks cleanly without brittle `Wait` nodes.
-- **Template 2 (`02-cicada-multiclient-whatsapp-isolation.json`):** Dynamically injects `X-Shield-Channel` (per client ID) and `X-Session-Id` (per user/phone ID) so each client workflow has its own isolated loop state and short user confirmations are never false-blocked across sessions.
-- **Sidecar Setup (`docker-compose.n8n-cicada.yml`):** A minimal 10-line Docker Compose file to run n8n and the local guard side by side on a single VPS.
+Plus a minimal 10-line `docker-compose.n8n-cicada.yml` sidecar setup.
 
-## Quick Setup
+## Browse & Import Free (MIT License)
 
-1. Download or build free MIT Cicada from GitHub:
-   https://github.com/feamine709-byte/cicada
-2. Import `01-cicada-n8n-loop-429-shield.json` or `02-cicada-multiclient-whatsapp-isolation.json` into n8n (`Workflows -> Import from File`).
-3. Set `CICADA_API_KEY` (or `PULPO_AUTH_KEY`) in your n8n environment variables and test the webhook endpoint.
-
-All templates and Docker Compose configs are MIT-licensed and available here:
-https://github.com/feamine709-byte/cicada/tree/main/examples/n8n-templates
+- **All 20 Templates + Setup Guide:** https://github.com/feamine709-byte/cicada/tree/main/examples/n8n-templates
+- **Free MIT Rust Core (Cicada):** https://github.com/feamine709-byte/cicada
 
 ---
 
-*Note for production automation agencies:* If you also need automatic multi-provider LLM failover on `429/5xx`, Boiling-Frog EMA latency drift detection, Zero-Prompt Disk Storage (GDPR/PDPA ZDR), offline-verifiable `SHA-256` client audit logs, and passive `--simulate` USD savings reports, we built a commercial production edition called **Pulpo** (~677 KB Linux binary, 0.89-1.14 MB RAM). You can read an honest side-by-side comparison against LiteLLM, agentgateway, and Bifrost here: https://feamine709-byte.github.io/pulpo-vs-litellm.html
+*Note for production automation agencies:* If you manage paying clients and need `<4ms` hit-3 mutating loop killing, automatic multi-provider `429`/`5xx` + Boiling-Frog EMA latency failover, Zero-Prompt Disk Storage (GDPR/PDPA ZDR), offline-verifiable `SHA-256` audit logs, and passive Shadow Mode (`--simulate`), see **[Pulpo](https://feamine709-byte.github.io)** (`$300` 30-Day Production Pilot, 100% credited toward `$2,400/yr`) and our honest comparison against LiteLLM, agentgateway, and Bifrost: https://feamine709-byte.github.io/pulpo-vs-litellm.html

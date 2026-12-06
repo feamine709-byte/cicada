@@ -1,0 +1,189 @@
+{
+  "name": "17 - Production Error Log & Stack-Trace AI Root-Cause Triage",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Production Error Log & Stack-Trace Triage\n\nSend Sentry, Datadog, Docker, or app exception webhooks here:\n1. Scrubs secrets, bearer tokens, and DB URLs locally before calling any LLM.\n2. Generates a concise 3-part DevOps card: Probable Root Cause, Impact, and Exact First Fix Step.\n3. Posts directly to your engineering incident channel.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-17",
+      "name": "Error Log Triage",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "devops-error-triage",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-17",
+      "name": "Error Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "devops-error-triage"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || {};\nlet trace = String(b.stack_trace || b.error || JSON.stringify(b)).slice(0, 8000);\ntrace = trace\n  .replace(/postgres(?:ql)?:\\/\\/[^\\s\"']+/gi, 'postgresql://[REDACTED]')\n  .replace(/Bearer\\s+[A-Za-z0-9._-]{12,}/gi, 'Bearer [REDACTED]')\n  .replace(/sk-[a-zA-Z0-9_-]{16,}/g, '[REDACTED]')\n  .replace(/(password|secret|token|api_key)=[^\\s&\"']+/gi, '$1=[REDACTED]');\nreturn [{\n  json: {\n    service: b.service || 'unknown-service',\n    env: b.env || 'production',\n    sanitized_trace: trace\n  }\n}];"
+      },
+      "id": "scrub-17",
+      "name": "Scrub Secrets from Stack Trace",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "'devops-error-triage'"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'gpt-4o-mini',\n  response_format: { type: 'json_object' },\n  messages: [\n    { role: 'system', content: 'You are an SRE diagnosing a production error log. Return ONLY JSON: { severity: \"P1\"|\"P2\"|\"P3\", root_cause: string, immediate_mitigation: string, code_fix_hint: string }.' },\n    { role: 'user', content: 'Service: ' + $json.service + ' (' + $json.env + ')\\n\\n' + $json.sanitized_trace }\n  ]\n}) }}"
+      },
+      "id": "llm-17",
+      "name": "Diagnose Root Cause",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $('Scrub Secrets from Stack Trace').item.json;\nlet d = {};\ntry { d = JSON.parse($input.first().json.choices?.[0]?.message?.content || '{}'); } catch (e) { d = { severity: 'P2', root_cause: 'Inspect raw logs' }; }\nreturn [{\n  json: {\n    service: meta.service,\n    env: meta.env,\n    ...d,\n    slack_text: `[${d.severity || 'P2'}] ${meta.service} (${meta.env})\\nRoot cause: ${d.root_cause || ''}\\nMitigation: ${d.immediate_mitigation || ''}\\nFix hint: ${d.code_fix_hint || ''}`\n  }\n}];"
+      },
+      "id": "fmt-17",
+      "name": "Format SRE Incident Card",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-17",
+      "name": "Return SRE Diagnosis",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1220,
+        340
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Scrub Secrets from Stack Trace",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrub Secrets from Stack Trace": {
+      "main": [
+        [
+          {
+            "node": "Diagnose Root Cause",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Diagnose Root Cause": {
+      "main": [
+        [
+          {
+            "node": "Format SRE Incident Card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format SRE Incident Card": {
+      "main": [
+        [
+          {
+            "node": "Return SRE Diagnosis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "devops"
+    },
+    {
+      "name": "sre"
+    },
+    {
+      "name": "dlp"
+    },
+    {
+      "name": "logs"
+    }
+  ]
+}

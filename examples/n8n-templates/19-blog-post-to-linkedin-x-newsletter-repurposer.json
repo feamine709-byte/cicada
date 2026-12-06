@@ -1,0 +1,165 @@
+{
+  "name": "19 - Content Repurposing Engine (Article to X Thread, LinkedIn & Newsletter)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Multi-Channel Content Repurposing Engine\n\nSend `{ \"title\": \"...\", \"url\": \"...\", \"content\": \"...\" }`:\n- Generates 3 platform-native assets in one guarded call:\n  1. A punchy 5-tweet X/Twitter thread (each tweet verified `<= 280` chars).\n  2. A clean, zero-fluff LinkedIn technical post.\n  3. A 120-word newsletter teaser with CTA.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-19",
+      "name": "Content Repurposer Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "repurpose-content",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-19",
+      "name": "Article Input Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "repurpose-content"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "'content-repurposer'"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'gpt-4o-mini',\n  response_format: { type: 'json_object' },\n  messages: [\n    { role: 'system', content: 'Repurpose this technical article without hype or buzzwords. Return ONLY JSON: { x_thread: string[] (5 tweets, each strictly <= 270 chars), linkedin_post: string, newsletter_blurb: string }.' },\n    { role: 'user', content: 'Title: ' + ($json.body?.title || '') + '\\nURL: ' + ($json.body?.url || '') + '\\n\\nContent:\\n' + String($json.body?.content || '').slice(0, 12000) }\n  ]\n}) }}"
+      },
+      "id": "llm-19",
+      "name": "Generate Platform-Native Drafts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let out = {};\ntry { out = JSON.parse($input.first().json.choices?.[0]?.message?.content || '{}'); } catch (e) { out = {}; }\nconst tweets = (Array.isArray(out.x_thread) ? out.x_thread : []).map((t) => String(t).slice(0, 280));\nreturn [{\n  json: {\n    x_thread: tweets,\n    x_thread_lengths: tweets.map((t) => t.length),\n    linkedin_post: String(out.linkedin_post || ''),\n    newsletter_blurb: String(out.newsletter_blurb || '')\n  }\n}];"
+      },
+      "id": "val-19",
+      "name": "Enforce Character Limits",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-19",
+      "name": "Return Repurposed Assets",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1020,
+        340
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Article Input Webhook": {
+      "main": [
+        [
+          {
+            "node": "Generate Platform-Native Drafts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Platform-Native Drafts": {
+      "main": [
+        [
+          {
+            "node": "Enforce Character Limits",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enforce Character Limits": {
+      "main": [
+        [
+          {
+            "node": "Return Repurposed Assets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "marketing"
+    },
+    {
+      "name": "content"
+    },
+    {
+      "name": "linkedin"
+    },
+    {
+      "name": "twitter"
+    }
+  ]
+}

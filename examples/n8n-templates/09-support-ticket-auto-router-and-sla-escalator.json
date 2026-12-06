@@ -1,0 +1,256 @@
+{
+  "name": "09 - Support Ticket Auto-Router, Sentiment & SLA Escalator",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Support Ticket Classifier & SLA Escalator\n\nAutomates Zendesk / Freshdesk / Intercom / HelpScout ticket triage:\n- Detects customer sentiment (`angry`, `frustrated`, `neutral`, `positive`).\n- Assigns department (`engineering`, `billing`, `security`, `onboarding`) and SLA target.\n- Triggers instant escalation webhook for `angry` or `security` tickets.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-09",
+      "name": "Support Ticket Router",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "support-ticket-router",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-09",
+      "name": "Support Ticket Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "support-ticket-router"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "'support-ticket-triage'"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'gpt-4o-mini',\n  response_format: { type: 'json_object' },\n  messages: [\n    { role: 'system', content: 'Classify this support ticket. Return ONLY JSON: { department: \"engineering\"|\"billing\"|\"security\"|\"onboarding\", sentiment: \"angry\"|\"frustrated\"|\"neutral\"|\"positive\", sla_minutes: number, escalate_now: boolean, internal_note: string, first_response_draft: string }.' },\n    { role: 'user', content: JSON.stringify($json.body || $json) }\n  ]\n}) }}"
+      },
+      "id": "llm-09",
+      "name": "Analyze Ticket & SLA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ticket = $('Support Ticket Webhook').item.json.body || {};\nlet d = {};\ntry { d = JSON.parse($input.first().json.choices?.[0]?.message?.content || '{}'); } catch (e) { d = { department: 'engineering', sentiment: 'neutral', sla_minutes: 60, escalate_now: false }; }\nconst escalate = Boolean(d.escalate_now || d.department === 'security' || d.sentiment === 'angry');\nreturn [{\n  json: {\n    ticket_id: ticket.ticket_id || String(Date.now()),\n    customer_email: ticket.email || 'unknown',\n    department: d.department || 'engineering',\n    sentiment: d.sentiment || 'neutral',\n    sla_minutes: Number(d.sla_minutes || 60),\n    escalate_now: escalate,\n    internal_note: d.internal_note || '',\n    first_response_draft: d.first_response_draft || ''\n  }\n}];"
+      },
+      "id": "parse-09",
+      "name": "Parse Routing Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-if-09",
+              "leftValue": "={{ $json.escalate_now }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-09",
+      "name": "Escalate Immediately?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFY_WEBHOOK_URL || 'https://hooks.slack.com/services/REPLACE/ME/NOW' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  text: '[URGENT TICKET #' + $json.ticket_id + '] Dept: ' + $json.department + ' | Sentiment: ' + $json.sentiment + ' | SLA: ' + $json.sla_minutes + 'm | Note: ' + $json.internal_note\n}) }}"
+      },
+      "id": "esc-09",
+      "name": "Send Urgent Escalation Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        240
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Parse Routing Decision').item.json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-09",
+      "name": "Respond Routing JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        340
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Support Ticket Webhook": {
+      "main": [
+        [
+          {
+            "node": "Analyze Ticket & SLA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Ticket & SLA": {
+      "main": [
+        [
+          {
+            "node": "Parse Routing Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Routing Decision": {
+      "main": [
+        [
+          {
+            "node": "Escalate Immediately?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalate Immediately?": {
+      "main": [
+        [
+          {
+            "node": "Send Urgent Escalation Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Routing JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Urgent Escalation Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond Routing JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "support"
+    },
+    {
+      "name": "helpdesk"
+    },
+    {
+      "name": "sla"
+    },
+    {
+      "name": "ai-agent"
+    }
+  ]
+}

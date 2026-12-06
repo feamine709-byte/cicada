@@ -1,0 +1,208 @@
+{
+  "name": "18 - Hacker News & Tech RSS AI Daily Executive Briefing",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Daily AI & Engineering News Curator\n\nRuns every morning at 07:30:\n1. Pulls top live stories from Hacker News Algolia API (zero API key required).\n2. Filters relevant AI, Rust, n8n, DevOps, and Security launches.\n3. Summarizes the top 5 signal-only takeaways and sends them to Slack/Telegram.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-18",
+      "name": "Daily AI News Curator",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "sched-18",
+      "name": "Daily 07:30 Briefing",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        180,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=20",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "hn-18",
+      "name": "Fetch Top HN Stories",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const hits = ($input.first().json.hits || []).slice(0, 15).map((h) => ({\n  title: h.title,\n  url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,\n  points: h.points || 0,\n  comments: h.num_comments || 0\n}));\nreturn [{ json: { date: new Date().toISOString().slice(0, 10), stories: hits } }];"
+      },
+      "id": "cur-18",
+      "name": "Prepare Story List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "'daily-news-curator'"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'gpt-4o-mini',\n  messages: [\n    { role: 'system', content: 'Select the 5 highest-signal engineering/AI stories from the JSON list and write a crisp daily briefing in plain Markdown bullets with title, 1-sentence why-it-matters, and URL.' },\n    { role: 'user', content: JSON.stringify($json.stories) }\n  ]\n}) }}"
+      },
+      "id": "llm-18",
+      "name": "Write 5-Bullet Executive Briefing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFY_WEBHOOK_URL || 'https://hooks.slack.com/services/REPLACE/ME/NOW' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  text: 'Daily Tech & AI Briefing (' + $('Prepare Story List').item.json.date + ')\\n\\n' + ($json.choices?.[0]?.message?.content || '')\n}) }}"
+      },
+      "id": "send-18",
+      "name": "Deliver Briefing to Slack/Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1240,
+        340
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily 07:30 Briefing": {
+      "main": [
+        [
+          {
+            "node": "Fetch Top HN Stories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Top HN Stories": {
+      "main": [
+        [
+          {
+            "node": "Prepare Story List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Story List": {
+      "main": [
+        [
+          {
+            "node": "Write 5-Bullet Executive Briefing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write 5-Bullet Executive Briefing": {
+      "main": [
+        [
+          {
+            "node": "Deliver Briefing to Slack/Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "news"
+    },
+    {
+      "name": "hacker-news"
+    },
+    {
+      "name": "rss"
+    },
+    {
+      "name": "daily-digest"
+    }
+  ]
+}

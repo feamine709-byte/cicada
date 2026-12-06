@@ -1,0 +1,215 @@
+{
+  "name": "12 - Website Scraper to Overlap-Chunked RAG & Embeddings Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Website-to-RAG Chunker & Embeddings Pipeline\n\nSend `{ \"url\": \"https://docs.example.com/guide\", \"chunk_size\": 800, \"overlap\": 150 }`:\n1. Downloads HTML and strips `<script>`, `<style>`, `<nav>`, and boilerplate.\n2. Splits clean text into deterministic overlapping chunks with stable content IDs.\n3. Calls `/v1/embeddings` (`text-embedding-3-small`) so chunks are ready to upsert into Qdrant, Pinecone, or Supabase pgvector.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-12",
+      "name": "RAG Ingestion Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag-ingest-url",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-12",
+      "name": "Ingest URL Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "rag-ingest-url"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.body.url }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "get-12",
+      "name": "Download Webpage HTML",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('Ingest URL Webhook').item.json.body || {};\nconst url = String(req.url || '');\nconst chunkSize = Math.max(200, Math.min(2000, Number(req.chunk_size || 800)));\nconst overlap = Math.max(0, Math.min(400, Number(req.overlap || 150)));\nconst html = String($input.first().json.data || $input.first().json.body || '');\n\nconst clean = html\n  .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')\n  .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n  .replace(/<nav[\\s\\S]*?<\\/nav>/gi, ' ')\n  .replace(/<footer[\\s\\S]*?<\\/footer>/gi, ' ')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/&nbsp;/g, ' ')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\nconst chunks = [];\nlet start = 0;\nlet idx = 0;\nwhile (start < clean.length && idx < 40) {\n  const slice = clean.slice(start, start + chunkSize).trim();\n  if (slice.length > 40) {\n    chunks.push({\n      chunk_id: `${url}#chunk-${idx}`,\n      chunk_index: idx,\n      source_url: url,\n      text: slice,\n      char_len: slice.length\n    });\n    idx += 1;\n  }\n  start += Math.max(100, chunkSize - overlap);\n}\n\nreturn [{\n  json: {\n    source_url: url,\n    total_chars: clean.length,\n    chunk_count: chunks.length,\n    chunks\n  }\n}];"
+      },
+      "id": "chunk-12",
+      "name": "Clean HTML & Overlap Chunking",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'https://api.openai.com/v1') + '/embeddings' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'text-embedding-3-small',\n  input: $json.chunks.map((c) => c.text)\n}) }}"
+      },
+      "id": "emb-12",
+      "name": "Generate Embeddings Batch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        340
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const doc = $('Clean HTML & Overlap Chunking').item.json;\nconst vectors = $input.first().json.data || [];\nconst records = doc.chunks.map((c, i) => ({\n  id: c.chunk_id,\n  metadata: { source_url: c.source_url, chunk_index: c.chunk_index, char_len: c.char_len },\n  text: c.text,\n  embedding_dims: Array.isArray(vectors[i]?.embedding) ? vectors[i].embedding.length : 0,\n  embedding: vectors[i]?.embedding || null\n}));\nreturn [{ json: { source_url: doc.source_url, chunk_count: records.length, records } }];"
+      },
+      "id": "zip-12",
+      "name": "Attach Vectors to Chunks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-12",
+      "name": "Return Vector-Ready Chunks",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        340
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Ingest URL Webhook": {
+      "main": [
+        [
+          {
+            "node": "Download Webpage HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Webpage HTML": {
+      "main": [
+        [
+          {
+            "node": "Clean HTML & Overlap Chunking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean HTML & Overlap Chunking": {
+      "main": [
+        [
+          {
+            "node": "Generate Embeddings Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Embeddings Batch": {
+      "main": [
+        [
+          {
+            "node": "Attach Vectors to Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach Vectors to Chunks": {
+      "main": [
+        [
+          {
+            "node": "Return Vector-Ready Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "rag"
+    },
+    {
+      "name": "embeddings"
+    },
+    {
+      "name": "vector-db"
+    },
+    {
+      "name": "scraper"
+    }
+  ]
+}

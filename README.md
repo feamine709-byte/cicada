@@ -41,6 +41,11 @@ Download the archive for your platform from [GitHub Releases](https://github.com
 - `Cicada-v0.4.0-macos-x64.zip` (`./cicada`)
 - `Cicada-v0.4.0-windows-x64.zip` (`.\cicada.exe`)
 
+### 20 Free Production n8n Templates (MIT License)
+
+Import 20 ready-to-use n8n workflow JSONs covering AI loop shields, multi-client WhatsApp/Telegram isolation, PII/DLP prompt gates, B2B lead scoring, invoice math verification, RAG chunking, GitHub PR security review, uptime monitoring, and competitor tracking:
+- **[Browse all 20 free n8n templates](examples/n8n-templates/README.md)** (`examples/n8n-templates/`)
+
 ---
 
 ## Measured Footprint & Benchmarks

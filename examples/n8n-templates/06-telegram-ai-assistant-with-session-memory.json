@@ -1,0 +1,258 @@
+{
+  "name": "06 - Telegram AI Assistant with Per-Chat Isolation & Safe Fallback",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Telegram AI Bot with Per-Chat Loop Isolation\n\n1. Set your Telegram Webhook to this workflow URL.\n2. Configure `TELEGRAM_BOT_TOKEN` and `LLM_BASE_URL` / `OPENAI_API_KEY` in n8n env vars.\n3. Every user chat gets its own `X-Session-Id: tg:<chat_id>` so one noisy user never triggers loop blocks for other users.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-06",
+      "name": "Telegram Bot Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "telegram-ai-bot",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "wh-06",
+      "name": "Telegram Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "telegram-ai-bot"
+    },
+    {
+      "parameters": {
+        "jsCode": "const update = $input.first().json.body || {};\nconst msg = update.message || update.edited_message || {};\nconst chatId = msg.chat?.id;\nconst text = String(msg.text || '').trim();\nconst user = msg.from?.username || msg.from?.first_name || 'user';\n\nif (!chatId || !text) {\n  return [{ json: { ignore: true } }];\n}\n\nreturn [{\n  json: {\n    ignore: false,\n    chat_id: String(chatId),\n    username: user,\n    text: text.slice(0, 4000),\n    is_start: text.startsWith('/start'),\n    session_id: `tg:${chatId}`\n  }\n}];"
+      },
+      "id": "parse-06",
+      "name": "Extract Chat & Command",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-if-06",
+              "leftValue": "={{ $json.ignore }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-06",
+      "name": "Valid Text Message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        680,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "'telegram-bot-prod'"
+            },
+            {
+              "name": "X-Session-Id",
+              "value": "={{ $json.session_id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: $env.TELEGRAM_MODEL || 'gpt-4o-mini',\n  messages: [\n    { role: 'system', content: 'You are a helpful, concise Telegram assistant. Keep answers under 1200 characters and format cleanly.' },\n    { role: 'user', content: $json.text }\n  ]\n}) }}"
+      },
+      "id": "llm-06",
+      "name": "Generate AI Reply (Guarded)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        300
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + ($env.TELEGRAM_BOT_TOKEN || 'REPLACE_TOKEN') + '/sendMessage' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  chat_id: $('Extract Chat & Command').item.json.chat_id,\n  text: ($json.choices?.[0]?.message?.content || 'I could not generate a response right now.').slice(0, 4000)\n}) }}"
+      },
+      "id": "tg-ok-06",
+      "name": "Send Telegram Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1220,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + ($env.TELEGRAM_BOT_TOKEN || 'REPLACE_TOKEN') + '/sendMessage' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  chat_id: $('Extract Chat & Command').item.json.chat_id,\n  text: 'Our assistant is temporarily rate-limited. Please wait a moment and try again.'\n}) }}"
+      },
+      "id": "tg-err-06",
+      "name": "Send Safe Fallback Notice",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1220,
+        440
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Chat & Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Chat & Command": {
+      "main": [
+        [
+          {
+            "node": "Valid Text Message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Text Message?": {
+      "main": [
+        [
+          {
+            "node": "Generate AI Reply (Guarded)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate AI Reply (Guarded)": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Safe Fallback Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "telegram"
+    },
+    {
+      "name": "ai-agent"
+    },
+    {
+      "name": "cicada"
+    }
+  ]
+}

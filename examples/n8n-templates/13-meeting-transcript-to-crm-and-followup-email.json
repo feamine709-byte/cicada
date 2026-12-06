@@ -1,0 +1,165 @@
+{
+  "name": "13 - Meeting Transcript to CRM Summary & Client Follow-Up Email",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Meeting Transcript -> CRM Notes & Follow-Up Email\n\nConnect Zoom, Google Meet, Fireflies, Fathom, or Otter webhooks:\n- Extracts key takeaways, buyer objections, budget/timeline signals, and concrete next steps.\n- Drafts a personalized follow-up email ready to paste or save into Gmail/HubSpot.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-13",
+      "name": "Meeting-to-CRM Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meeting-to-crm",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-13",
+      "name": "Meeting Transcript Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "meeting-to-crm"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "'meeting-crm-assistant'"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'gpt-4o-mini',\n  response_format: { type: 'json_object' },\n  messages: [\n    { role: 'system', content: 'Analyze this client meeting transcript. Return ONLY JSON: { executive_summary: string, deal_signals: { budget: string, timeline: string, decision_maker: string }, objections: string[], next_steps: [{ action: string, owner: string, due: string }], followup_email_subject: string, followup_email_body: string }.' },\n    { role: 'user', content: 'Meeting: ' + ($json.body?.title || 'Client Call') + '\\nAttendees: ' + JSON.stringify($json.body?.attendees || []) + '\\n\\nTranscript:\\n' + String($json.body?.transcript || '').slice(0, 16000) }\n  ]\n}) }}"
+      },
+      "id": "llm-13",
+      "name": "Synthesize Meeting & Draft Email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let data = {};\ntry { data = JSON.parse($input.first().json.choices?.[0]?.message?.content || '{}'); } catch (e) { data = { executive_summary: 'Parsing failed' }; }\nconst meta = $('Meeting Transcript Webhook').item.json.body || {};\nreturn [{\n  json: {\n    meeting_title: meta.title || 'Client Call',\n    meeting_date: meta.date || new Date().toISOString().slice(0, 10),\n    ...data\n  }\n}];"
+      },
+      "id": "fmt-13",
+      "name": "Validate CRM Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-13",
+      "name": "Return CRM & Email Draft",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1020,
+        340
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Meeting Transcript Webhook": {
+      "main": [
+        [
+          {
+            "node": "Synthesize Meeting & Draft Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthesize Meeting & Draft Email": {
+      "main": [
+        [
+          {
+            "node": "Validate CRM Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate CRM Payload": {
+      "main": [
+        [
+          {
+            "node": "Return CRM & Email Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "meetings"
+    },
+    {
+      "name": "crm"
+    },
+    {
+      "name": "sales"
+    },
+    {
+      "name": "email"
+    }
+  ]
+}

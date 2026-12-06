@@ -1,0 +1,165 @@
+{
+  "name": "14 - B2B Contract & MSA Clause Risk Scanner (Zero-Retention)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## B2B Contract & MSA Clause Risk Scanner\n\nHelps agencies and founders review client contracts fast before legal sign-off:\n- Flags unlimited liability, automatic renewal traps, broad IP assignment, non-competes, and Net-60/90 payment terms.\n- Designed for Zero-Prompt Disk Storage via Cicada/Pulpo local proxy.\n*(Informational triage only \u2014 not legal advice.)*",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-14",
+      "name": "Contract Risk Scanner",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "contract-risk-scan",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-14",
+      "name": "Contract Text Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "contract-risk-scan"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "'legal-contract-scanner'"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'gpt-4o-mini',\n  response_format: { type: 'json_object' },\n  messages: [\n    { role: 'system', content: 'Review this B2B service contract for agency risk clauses (liability cap, IP ownership, auto-renewal, payment terms, non-compete, indemnification). Return ONLY JSON: { overall_risk: \"low\"|\"medium\"|\"high\", findings: [{ clause_type: string, severity: \"HIGH\"|\"MEDIUM\"|\"LOW\", excerpt: string, redline_suggestion: string }], missing_protections: string[] }.' },\n    { role: 'user', content: String($json.body?.contract_text || '').slice(0, 18000) }\n  ]\n}) }}"
+      },
+      "id": "llm-14",
+      "name": "Scan Legal Clauses (Guarded)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let report = {};\ntry { report = JSON.parse($input.first().json.choices?.[0]?.message?.content || '{}'); } catch (e) { report = { overall_risk: 'medium', findings: [] }; }\nconst highCount = (report.findings || []).filter((f) => f.severity === 'HIGH').length;\nreturn [{\n  json: {\n    disclaimer: 'Automated triage only; consult qualified legal counsel before signing.',\n    overall_risk: report.overall_risk || 'medium',\n    high_severity_count: highCount,\n    findings: report.findings || [],\n    missing_protections: report.missing_protections || []\n  }\n}];"
+      },
+      "id": "parse-14",
+      "name": "Format Risk Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-14",
+      "name": "Return Clause Risk Report",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1020,
+        340
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Contract Text Webhook": {
+      "main": [
+        [
+          {
+            "node": "Scan Legal Clauses (Guarded)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scan Legal Clauses (Guarded)": {
+      "main": [
+        [
+          {
+            "node": "Format Risk Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Risk Report": {
+      "main": [
+        [
+          {
+            "node": "Return Clause Risk Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "legal"
+    },
+    {
+      "name": "contracts"
+    },
+    {
+      "name": "zdr"
+    },
+    {
+      "name": "agency"
+    }
+  ]
+}

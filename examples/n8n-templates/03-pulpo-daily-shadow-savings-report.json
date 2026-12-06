@@ -1,0 +1,187 @@
+{
+  "name": "03 - Pulpo Daily Shadow Savings and Loop Report",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Pulpo Daily Shadow Savings Digest\n\nRuns every morning at 08:00, queries Pulpo's local `/report` endpoint (`http://127.0.0.1:8069/report`, or `/status` if configured), and formats a clean daily USD-savings and loop-block summary ready to connect to Slack, Telegram, or Email.",
+        "height": 180,
+        "width": 440
+      },
+      "id": "note-overview-03",
+      "name": "Report Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        160,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger-03",
+      "name": "Daily 08:00 Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        180,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8069/report",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || '' }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "http-report-03",
+      "name": "Fetch Pulpo Report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        320
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8069/health",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "id": "http-health-fallback-03",
+      "name": "Fallback Health Check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json || {};\nconst mode = data.mode || 'guard';\nconst totalReqs = data.total_requests ?? data.requests_observed ?? 0;\nconst loopsBlocked = data.loops_detected ?? data.loops_blocked ?? 0;\nconst failovers = data.failovers ?? data.provider_failovers ?? 0;\nconst savedUsd = Number(data.estimated_usd_saved ?? data.saved_usd ?? 0).toFixed(2);\nconst today = new Date().toISOString().slice(0, 10);\n\nconst digest = [\n  `Pulpo Daily Guardrail Digest (${today})`,\n  `Mode: ${mode}`,\n  `Total Requests Observed: ${totalReqs}`,\n  `Runaway Loops Caught: ${loopsBlocked}`,\n  `429/5xx Auto-Failovers: ${failovers}`,\n  `Estimated API Credit Saved: $${savedUsd} USD`\n].join('\\n');\n\nreturn [\n  {\n    json: {\n      date: today,\n      mode,\n      total_requests: totalReqs,\n      loops_caught: loopsBlocked,\n      failovers,\n      estimated_usd_saved: Number(savedUsd),\n      digest_text: digest\n    }\n  }\n];"
+      },
+      "id": "code-format-digest-03",
+      "name": "Format Daily Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFY_WEBHOOK_URL || 'https://hooks.slack.com/services/REPLACE/ME/NOW' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": {{ JSON.stringify($json.digest_text) }}\n}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "http-send-digest-03",
+      "name": "Send Digest (Slack / Telegram / Webhook)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        240
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily 08:00 Schedule": {
+      "main": [
+        [
+          {
+            "node": "Fetch Pulpo Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Pulpo Report": {
+      "main": [
+        [
+          {
+            "node": "Format Daily Digest",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback Health Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Daily Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Digest (Slack / Telegram / Webhook)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "pulpo"
+    },
+    {
+      "name": "shadow-report"
+    },
+    {
+      "name": "daily-digest"
+    }
+  ]
+}

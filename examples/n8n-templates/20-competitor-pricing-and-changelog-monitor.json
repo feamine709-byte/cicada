@@ -1,0 +1,256 @@
+{
+  "name": "20 - Competitor Pricing & Changelog Change Detector (Zero-Waste LLM)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Competitor Pricing & Changelog Monitor\n\nRuns daily at 09:00:\n1. Fetches a competitor pricing or changelog page and strips dynamic scripts/timestamps.\n2. Compares a deterministic FNV-1a content fingerprint against `$getWorkflowStaticData('global')`.\n3. Calls the LLM **only when real page content changed** (zero wasted API tokens on unchanged days!) and sends a concise diff alert.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-20",
+      "name": "Competitor Monitor Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "sched-20",
+      "name": "Daily 09:00 Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        180,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.COMPETITOR_URL || 'https://feamine709-byte.github.io/' }}",
+        "options": {
+          "timeout": 12000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "get-20",
+      "name": "Fetch Target Pricing/Changelog URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const html = String($input.first().json.data || $input.first().json.body || '');\nconst clean = html\n  .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')\n  .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/\\s+/g, ' ')\n  .trim()\n  .slice(0, 12000);\n\n// Deterministic 32-bit FNV-1a hash\nlet h = 2166136261;\nfor (let i = 0; i < clean.length; i++) {\n  h ^= clean.charCodeAt(i);\n  h = Math.imul(h, 16777619);\n}\nconst hash = (h >>> 0).toString(16);\n\nconst store = $getWorkflowStaticData('global');\nconst prevHash = store.last_hash || '';\nconst prevText = store.last_text || '';\nconst changed = Boolean(prevHash && prevHash !== hash);\n\nstore.last_hash = hash;\nstore.last_text = clean;\n\nreturn [{\n  json: {\n    url: $env.COMPETITOR_URL || 'https://feamine709-byte.github.io/',\n    changed,\n    first_run: !prevHash,\n    prev_hash: prevHash,\n    new_hash: hash,\n    previous_snapshot: prevText.slice(0, 5000),\n    current_snapshot: clean.slice(0, 5000)\n  }\n}];"
+      },
+      "id": "diff-20",
+      "name": "Hash Content & Detect Real Change",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-if-20",
+              "leftValue": "={{ $json.changed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-20",
+      "name": "Content Changed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        980,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "'competitor-change-monitor'"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'gpt-4o-mini',\n  messages: [\n    { role: 'system', content: 'Compare the previous and current competitor page text. List ONLY meaningful pricing, plan, or feature changes in 3-5 short bullets.' },\n    { role: 'user', content: 'PREVIOUS:\\n' + $json.previous_snapshot + '\\n\\nCURRENT:\\n' + $json.current_snapshot }\n  ]\n}) }}"
+      },
+      "id": "llm-20",
+      "name": "Summarize Meaningful Changes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1240,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFY_WEBHOOK_URL || 'https://hooks.slack.com/services/REPLACE/ME/NOW' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  text: '[COMPETITOR CHANGE] ' + $('Hash Content & Detect Real Change').item.json.url + '\\n\\n' + ($json.choices?.[0]?.message?.content || '')\n}) }}"
+      },
+      "id": "alert-20",
+      "name": "Send Competitor Change Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1520,
+        260
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily 09:00 Check": {
+      "main": [
+        [
+          {
+            "node": "Fetch Target Pricing/Changelog URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Target Pricing/Changelog URL": {
+      "main": [
+        [
+          {
+            "node": "Hash Content & Detect Real Change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hash Content & Detect Real Change": {
+      "main": [
+        [
+          {
+            "node": "Content Changed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Content Changed?": {
+      "main": [
+        [
+          {
+            "node": "Summarize Meaningful Changes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Meaningful Changes": {
+      "main": [
+        [
+          {
+            "node": "Send Competitor Change Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "competitor-intel"
+    },
+    {
+      "name": "pricing"
+    },
+    {
+      "name": "monitoring"
+    },
+    {
+      "name": "growth"
+    }
+  ]
+}

@@ -1,0 +1,284 @@
+{
+  "name": "07 - AI Email Triage, Priority Classifier & Draft Reply Engine",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## AI Email Triage & Draft Responder\n\nAccepts inbound email payloads (from Gmail Trigger, IMAP, Postmark, or SendGrid webhook):\n1. Classifies email into `urgent_vip`, `sales_lead`, `support`, `billing`, or `newsletter`.\n2. Generates a ready-to-review reply draft (never auto-sends without human approval).\n3. Sends instant Slack/Webhook alert for `urgent_vip` or `sales_lead`.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-07",
+      "name": "Email Triage Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ai-email-triage",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-07",
+      "name": "Inbound Email Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "ai-email-triage"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || $input.first().json || {};\nreturn [{\n  json: {\n    from: String(b.from || b.sender || 'unknown@example.com'),\n    subject: String(b.subject || '(No subject)').slice(0, 200),\n    body_text: String(b.text || b.snippet || '').slice(0, 5000),\n    message_id: String(b.message_id || Date.now())\n  }\n}];"
+      },
+      "id": "norm-07",
+      "name": "Normalize Email Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "'email-triage-agent'"
+            },
+            {
+              "name": "X-Session-Id",
+              "value": "={{ 'mail:' + $json.message_id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'gpt-4o-mini',\n  response_format: { type: 'json_object' },\n  messages: [\n    { role: 'system', content: 'Return ONLY JSON with keys: category (urgent_vip|sales_lead|support|billing|newsletter), priority (1-5), summary (1 sentence), suggested_reply (concise polite email draft), needs_human_alert (boolean).' },\n    { role: 'user', content: 'From: ' + $json.from + '\\nSubject: ' + $json.subject + '\\n\\n' + $json.body_text }\n  ]\n}) }}"
+      },
+      "id": "llm-07",
+      "name": "Classify & Draft Reply (JSON)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.choices?.[0]?.message?.content || '{}';\nlet parsed = {};\ntry { parsed = JSON.parse(raw); } catch (e) { parsed = { category: 'support', priority: 3, summary: 'Manual review needed', suggested_reply: '', needs_human_alert: true }; }\nconst mail = $('Normalize Email Payload').item.json;\nreturn [{\n  json: {\n    from: mail.from,\n    subject: mail.subject,\n    category: parsed.category || 'support',\n    priority: Number(parsed.priority || 3),\n    summary: parsed.summary || '',\n    suggested_reply: parsed.suggested_reply || '',\n    needs_human_alert: Boolean(parsed.needs_human_alert || Number(parsed.priority) >= 4)\n  }\n}];"
+      },
+      "id": "parse-07",
+      "name": "Parse Triage JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-if-07",
+              "leftValue": "={{ $json.needs_human_alert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-07",
+      "name": "High Priority Alert?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFY_WEBHOOK_URL || 'https://hooks.slack.com/services/REPLACE/ME/NOW' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  text: '[EMAIL ' + $json.category.toUpperCase() + ' P' + $json.priority + '] From: ' + $json.from + ' | Subject: ' + $json.subject + ' | Summary: ' + $json.summary\n}) }}"
+      },
+      "id": "slack-07",
+      "name": "Alert Team on Slack/Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1460,
+        240
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Parse Triage JSON').item.json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-07",
+      "name": "Return Triage & Draft",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1720,
+        340
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Inbound Email Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Email Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Email Payload": {
+      "main": [
+        [
+          {
+            "node": "Classify & Draft Reply (JSON)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify & Draft Reply (JSON)": {
+      "main": [
+        [
+          {
+            "node": "Parse Triage JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Triage JSON": {
+      "main": [
+        [
+          {
+            "node": "High Priority Alert?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High Priority Alert?": {
+      "main": [
+        [
+          {
+            "node": "Alert Team on Slack/Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Triage & Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Team on Slack/Webhook": {
+      "main": [
+        [
+          {
+            "node": "Return Triage & Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "email"
+    },
+    {
+      "name": "gmail"
+    },
+    {
+      "name": "triage"
+    },
+    {
+      "name": "ai-agent"
+    }
+  ]
+}

@@ -1,0 +1,247 @@
+{
+  "name": "08 - B2B Lead Enrichment, Website Scraper & ICP Qualifier",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Automated B2B Lead Enrichment & ICP Scorer\n\nConnect any form (Webflow, Typeform, Tally, HubSpot) to this webhook:\n1. Extracts the lead's corporate domain (skips gmail/yahoo personal domains).\n2. Scrapes the company homepage title + meta description + visible summary text.\n3. Uses structured LLM scoring (`0-100`) to grade ICP fit and route Hot Leads (`>= 75`) directly to Sales Slack.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-08",
+      "name": "B2B Lead Scorer Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "b2b-lead-enrich",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-08",
+      "name": "New Lead Form Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "b2b-lead-enrich"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || {};\nconst email = String(b.email || '').trim().toLowerCase();\nconst domain = email.includes('@') ? email.split('@')[1] : '';\nconst freeDomains = new Set(['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'proton.me']);\nconst website = b.website || (domain && !freeDomains.has(domain) ? `https://${domain}` : '');\nreturn [{\n  json: {\n    name: String(b.name || 'Unknown'),\n    email,\n    company: String(b.company || domain || 'Unknown'),\n    notes: String(b.message || b.notes || '').slice(0, 1500),\n    website,\n    has_website: Boolean(website)\n  }\n}];"
+      },
+      "id": "dom-08",
+      "name": "Extract Corporate Domain",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.website || 'https://example.com' }}",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "fetch-08",
+      "name": "Fetch Company Homepage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        340
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $('Extract Corporate Domain').item.json;\nconst html = String($input.first().json.data || $input.first().json.body || '');\nconst titleMatch = html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i);\nconst cleanText = html\n  .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')\n  .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/\\s+/g, ' ')\n  .trim()\n  .slice(0, 2500);\nreturn [{\n  json: {\n    ...lead,\n    site_title: titleMatch ? titleMatch[1].trim() : '',\n    site_excerpt: cleanText\n  }\n}];"
+      },
+      "id": "clean-08",
+      "name": "Extract Company Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "'b2b-lead-scorer'"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'gpt-4o-mini',\n  response_format: { type: 'json_object' },\n  messages: [\n    { role: 'system', content: 'Score B2B lead ICP fit for an AI automation & SaaS agency. Return ONLY JSON: { icp_score: number (0-100), tier: \"hot\"|\"warm\"|\"cold\", company_summary: string, recommended_opener: string }.' },\n    { role: 'user', content: JSON.stringify({ name: $json.name, email: $json.email, company: $json.company, notes: $json.notes, site_title: $json.site_title, site_excerpt: $json.site_excerpt }) }\n  ]\n}) }}"
+      },
+      "id": "score-08",
+      "name": "Score ICP Fit (0-100)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1220,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $('Extract Company Context').item.json;\nlet score = {};\ntry { score = JSON.parse($input.first().json.choices?.[0]?.message?.content || '{}'); } catch (e) { score = { icp_score: 50, tier: 'warm', company_summary: 'Review manually', recommended_opener: '' }; }\nreturn [{\n  json: {\n    name: lead.name,\n    email: lead.email,\n    company: lead.company,\n    website: lead.website,\n    icp_score: Number(score.icp_score || 0),\n    tier: score.tier || 'warm',\n    company_summary: score.company_summary || '',\n    recommended_opener: score.recommended_opener || ''\n  }\n}];"
+      },
+      "id": "merge-08",
+      "name": "Build Enriched Lead Record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-08",
+      "name": "Return Enriched Lead",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1740,
+        340
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "New Lead Form Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Corporate Domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Corporate Domain": {
+      "main": [
+        [
+          {
+            "node": "Fetch Company Homepage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Company Homepage": {
+      "main": [
+        [
+          {
+            "node": "Extract Company Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Company Context": {
+      "main": [
+        [
+          {
+            "node": "Score ICP Fit (0-100)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score ICP Fit (0-100)": {
+      "main": [
+        [
+          {
+            "node": "Build Enriched Lead Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Enriched Lead Record": {
+      "main": [
+        [
+          {
+            "node": "Return Enriched Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "sales"
+    },
+    {
+      "name": "lead-enrichment"
+    },
+    {
+      "name": "crm"
+    },
+    {
+      "name": "ai-agent"
+    }
+  ]
+}

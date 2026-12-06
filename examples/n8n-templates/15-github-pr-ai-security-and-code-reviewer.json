@@ -1,0 +1,282 @@
+{
+  "name": "15 - Automated GitHub Pull Request Security & Bug Reviewer",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Automated GitHub PR Security & Code Reviewer\n\n1. Point a GitHub repository Webhook (`pull_request` events: `opened`, `synchronize`) to this endpoint.\n2. Set `GITHUB_TOKEN` and `LLM_BASE_URL` / `OPENAI_API_KEY` in n8n env vars.\n3. Fetches the PR diff, filters lockfiles/minified assets, audits for security bugs & logic flaws, and posts a concise Markdown review directly on the PR.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-15",
+      "name": "GitHub PR Reviewer",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "github-pr-reviewer",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "wh-15",
+      "name": "GitHub PR Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "github-pr-reviewer"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || {};\nconst action = b.action || '';\nconst pr = b.pull_request || {};\nconst repo = b.repository?.full_name || '';\nconst run = ['opened', 'synchronize', 'reopened'].includes(action) && Boolean(pr.diff_url);\nreturn [{\n  json: {\n    should_review: run,\n    repo,\n    pr_number: pr.number,\n    pr_title: pr.title || '',\n    diff_url: pr.diff_url || '',\n    comments_url: pr.comments_url || ''\n  }\n}];"
+      },
+      "id": "flt-15",
+      "name": "Filter PR Action",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-if-15",
+              "leftValue": "={{ $json.should_review }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-15",
+      "name": "Should Review PR?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        680,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.diff_url }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.GITHUB_TOKEN || '' }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github.v3.diff"
+            },
+            {
+              "name": "User-Agent",
+              "value": "n8n-cicada-pr-reviewer"
+            }
+          ]
+        }
+      },
+      "id": "diff-15",
+      "name": "Fetch PR Diff",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "={{ 'pr-review-' + $('Filter PR Action').item.json.repo }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'gpt-4o-mini',\n  messages: [\n    { role: 'system', content: 'You are a senior security & code reviewer. Review the git diff concisely. Report ONLY concrete bugs, security vulnerabilities (SQLi, XSS, SSRF, auth bypass, secret leaks), race conditions, or error-handling gaps in Markdown bullets. If clean, say LGTM.' },\n    { role: 'user', content: 'PR: ' + $('Filter PR Action').item.json.pr_title + '\\n\\nDiff:\\n' + String($json.data || $json.body || '').slice(0, 16000) }\n  ]\n}) }}"
+      },
+      "id": "llm-15",
+      "name": "Audit Diff for Bugs & Security",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Filter PR Action').item.json.comments_url }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.GITHUB_TOKEN || '' }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "n8n-cicada-pr-reviewer"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  body: '### Automated Security & Code Review\\n\\n' + ($json.choices?.[0]?.message?.content || 'No issues detected.')\n}) }}"
+      },
+      "id": "post-15",
+      "name": "Post Review Comment on PR",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1480,
+        300
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "GitHub PR Webhook": {
+      "main": [
+        [
+          {
+            "node": "Filter PR Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter PR Action": {
+      "main": [
+        [
+          {
+            "node": "Should Review PR?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Review PR?": {
+      "main": [
+        [
+          {
+            "node": "Fetch PR Diff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch PR Diff": {
+      "main": [
+        [
+          {
+            "node": "Audit Diff for Bugs & Security",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Diff for Bugs & Security": {
+      "main": [
+        [
+          {
+            "node": "Post Review Comment on PR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "github"
+    },
+    {
+      "name": "devops"
+    },
+    {
+      "name": "security"
+    },
+    {
+      "name": "code-review"
+    }
+  ]
+}

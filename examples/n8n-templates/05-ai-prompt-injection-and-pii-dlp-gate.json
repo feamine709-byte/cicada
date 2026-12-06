@@ -1,0 +1,232 @@
+{
+  "name": "05 - Pre-LLM Prompt Injection & PII DLP Redaction Gate (GDPR/PDPA)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Zero-Trust Prompt Injection & PII DLP Gate\n\nRuns deterministically inside n8n BEFORE any prompt reaches an external LLM:\n- Redacts emails, credit cards, SSNs, OpenAI `sk-`, GitHub `ghp_`, AWS `AKIA`, and Bearer tokens into `[REDACTED]`.\n- Detects common prompt-injection / jailbreak patterns and blocks them immediately with HTTP 400.\n- Forwards only sanitized prompts to your guarded LLM proxy.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-05",
+      "name": "DLP & Prompt Security Gate",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dlp-guarded-prompt",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-05",
+      "name": "Inbound User Prompt",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "dlp-guarded-prompt"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || {};\nlet text = String(body.prompt || '');\nconst redactions = [];\n\nconst secretRules = [\n  { name: 'openai_key', re: /sk-[a-zA-Z0-9_-]{16,}/g },\n  { name: 'github_token', re: /(ghp_[a-zA-Z0-9]{20,}|github_pat_[a-zA-Z0-9_]{20,})/g },\n  { name: 'aws_access_key', re: /AKIA[0-9A-Z]{16}/g },\n  { name: 'bearer_token', re: /Bearer\\s+[A-Za-z0-9._-]{16,}/gi },\n  { name: 'email_address', re: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/g },\n  { name: 'credit_card', re: /\\b(?:\\d[ -]*?){13,16}\\b/g },\n  { name: 'us_ssn', re: /\\b\\d{3}-\\d{2}-\\d{4}\\b/g }\n];\n\nfor (const rule of secretRules) {\n  const matches = text.match(rule.re);\n  if (matches && matches.length > 0) {\n    redactions.push({ type: rule.name, count: matches.length });\n    text = text.replace(rule.re, '[REDACTED]');\n  }\n}\n\nconst injectionPatterns = [\n  /ignore\\s+(all\\s+)?(previous|prior|above)\\s+instructions/i,\n  /reveal\\s+(your\\s+)?system\\s+prompt/i,\n  /act\\s+as\\s+DAN|jailbreak\\s+mode/i,\n  /exfiltrate|print\\s+process\\.env|dump\\s+api\\s+keys/i\n];\n\nconst injectionHit = injectionPatterns.some((re) => re.test(text));\n\nreturn [{\n  json: {\n    blocked: injectionHit,\n    block_reason: injectionHit ? 'Prompt injection heuristic matched' : null,\n    redaction_count: redactions.reduce((a, b) => a + b.count, 0),\n    redactions,\n    sanitized_prompt: text,\n    model: body.model || 'gpt-4o-mini',\n    channel: body.channel || 'dlp-gate-default'\n  }\n}];"
+      },
+      "id": "dlp-05",
+      "name": "Scrub PII/Secrets & Detect Injection",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-if-05",
+              "leftValue": "={{ $json.blocked }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-05",
+      "name": "Is Injection Blocked?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        700,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'blocked_security', reason: $json.block_reason, redaction_count: $json.redaction_count }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "resp-blk-05",
+      "name": "Block Injection (400)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        980,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "={{ $json.channel }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: $json.model,\n  messages: [\n    { role: 'system', content: 'You are a privacy-first assistant. Never request raw credentials or PII.' },\n    { role: 'user', content: $json.sanitized_prompt }\n  ]\n}) }}"
+      },
+      "id": "llm-05",
+      "name": "Call Guarded LLM (Sanitized)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  status: 'ok',\n  pii_redactions: $('Scrub PII/Secrets & Detect Injection').item.json.redaction_count,\n  reply: $json.choices?.[0]?.message?.content || ''\n}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-ok-05",
+      "name": "Return Sanitized Reply",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1260,
+        440
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Inbound User Prompt": {
+      "main": [
+        [
+          {
+            "node": "Scrub PII/Secrets & Detect Injection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrub PII/Secrets & Detect Injection": {
+      "main": [
+        [
+          {
+            "node": "Is Injection Blocked?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Injection Blocked?": {
+      "main": [
+        [
+          {
+            "node": "Block Injection (400)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call Guarded LLM (Sanitized)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Guarded LLM (Sanitized)": {
+      "main": [
+        [
+          {
+            "node": "Return Sanitized Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "cicada"
+    },
+    {
+      "name": "security"
+    },
+    {
+      "name": "dlp"
+    },
+    {
+      "name": "gdpr"
+    }
+  ]
+}

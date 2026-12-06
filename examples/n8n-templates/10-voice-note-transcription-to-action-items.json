@@ -1,0 +1,189 @@
+{
+  "name": "10 - Voice Note & Audio Transcript to Action Items Extractor",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Voice Note & Transcript to Action Items\n\nAccepts either an already-transcribed voice note (`transcript`) or an audio webhook payload:\n- Extracts clean bullet summary, prioritized tasks, deadlines, and owners in strict JSON.\n- Ready to connect to Notion, Todoist, Linear, Jira, or Trello.",
+        "height": 220,
+        "width": 480
+      },
+      "id": "note-10",
+      "name": "Voice-to-Tasks Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "voice-to-tasks",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-10",
+      "name": "Voice Note Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        340
+      ],
+      "webhookId": "voice-to-tasks"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || {};\nconst transcript = String(b.transcript || b.text || '').trim();\nreturn [{\n  json: {\n    source: b.source || 'voice_note',\n    speaker: b.speaker || 'User',\n    transcript: transcript.slice(0, 12000),\n    recorded_at: b.recorded_at || new Date().toISOString()\n  }\n}];"
+      },
+      "id": "norm-10",
+      "name": "Normalize Transcript Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LLM_BASE_URL || 'http://127.0.0.1:8069/v1') + '/chat/completions' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Key",
+              "value": "={{ $env.PULPO_AUTH_KEY || $env.CICADA_API_KEY || '' }}"
+            },
+            {
+              "name": "X-Shield-Channel",
+              "value": "'voice-action-extractor'"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'gpt-4o-mini',\n  response_format: { type: 'json_object' },\n  messages: [\n    { role: 'system', content: 'Turn this voice note transcript into structured tasks. Return ONLY JSON: { title: string, summary: string, action_items: [{ task: string, owner: string, priority: \"high\"|\"medium\"|\"low\", due_hint: string }], key_decisions: string[] }.' },\n    { role: 'user', content: $json.transcript }\n  ]\n}) }}"
+      },
+      "id": "llm-10",
+      "name": "Extract Summary & Tasks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let parsed = {};\ntry { parsed = JSON.parse($input.first().json.choices?.[0]?.message?.content || '{}'); } catch (e) { parsed = { title: 'Voice Note', summary: '', action_items: [], key_decisions: [] }; }\nconst tasksMd = (parsed.action_items || []).map((t) => `- [ ] (${t.priority || 'medium'}) ${t.task} \u2014 Owner: ${t.owner || 'TBD'}`).join('\\n');\nreturn [{\n  json: {\n    ...parsed,\n    markdown: `# ${parsed.title || 'Voice Note'}\\n\\n${parsed.summary || ''}\\n\\n## Action Items\\n${tasksMd}`\n  }\n}];"
+      },
+      "id": "fmt-10",
+      "name": "Format Markdown & JSON Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-10",
+      "name": "Return Tasks JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1220,
+        340
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Voice Note Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Transcript Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Transcript Input": {
+      "main": [
+        [
+          {
+            "node": "Extract Summary & Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Summary & Tasks": {
+      "main": [
+        [
+          {
+            "node": "Format Markdown & JSON Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Markdown & JSON Output": {
+      "main": [
+        [
+          {
+            "node": "Return Tasks JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "voice"
+    },
+    {
+      "name": "productivity"
+    },
+    {
+      "name": "notion"
+    },
+    {
+      "name": "tasks"
+    }
+  ]
+}
