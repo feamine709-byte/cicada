@@ -26,4 +26,4 @@ Instead, report security issues privately using **GitHub Security Advisories** (
 2. Minimal reproduction steps, payload, or proof-of-concept.
 3. The affected version (`0.4.x`) and operating system.
 
-We aim to acknowledge reports within 48 hours and provide a coordinated fix and release advisory as quickly as possible.
+We aim to acknowledge reports within 2 business days and provide a coordinated fix and release advisory as quickly as possible.

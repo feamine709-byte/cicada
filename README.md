@@ -11,6 +11,18 @@ Cicada is the free MIT-licensed open-source core providing deterministic runtime
 
 ---
 
+## Live Execution Demo & Verified Captures
+
+Unedited recording captured directly from a live `cicada` session showing `[REDACTED]` DLP secret scrubbing, Layer 1 destructive command blocking (`rm -rf /`), 3-strike `INHIBITOR_CIRCUIT_BREAKER` tripping, `SHA-256` audit verification, and the `--monitor` Flight Recorder:
+
+![Cicada Live Security Demo](assets/01-cicada-live-security-demo.gif)
+
+| Flight Recorder Dashboard (`--monitor`) | DLP Scrubbing, Layer 1 Block & 3-Strike Breaker |
+| :---: | :---: |
+| ![Cicada Flight Recorder Dashboard](assets/01-cicada-flight-recorder-dashboard.png) | ![Cicada DLP and Circuit Breaker](assets/02-cicada-dlp-layer1-circuit-breaker.png) |
+
+---
+
 ## Install in One Line
 
 ### From Source via Cargo (Recommended)
@@ -223,7 +235,7 @@ Cicada is the free MIT-licensed core for local coding agents and MCP servers. If
 | **Shadow ROI Audit** | Local `--monitor` telemetry | `--simulate` + `--report` passive USD waste calculator (zero live blocking) |
 | **Privacy & Audit** | `[REDACTED]` DLP + `SHA-256` `audit.log` | Zero-Prompt Disk Storage (GDPR/PDPA ZDR) + offline `SHA-256` `--verify-audit` |
 
-- **Evaluate Risk-Free:** Start with a `$300` 30-day pilot (100% credited toward the `$2,400/yr` license, backed by a 14-day refund guarantee) or request a free 48-hour `--simulate` shadow audit.
+- **Safe Shadow Testing & Production Pilot:** Test Pulpo safely on live production workflows using passive Shadow / Simulate Mode (`--simulate`, zero live requests blocked) inside the `$300` 30-day Production Pilot (100% credited toward the `$2,400/yr` annual license, backed by a 14-day refund guarantee) - or start immediately with free MIT open-source Cicada right here on GitHub.
 - **Links:** [Official Website](https://feamine709-byte.github.io) | [Pulpo vs LiteLLM / agentgateway / Bifrost](https://feamine709-byte.github.io/pulpo-vs-litellm.html) | [Pulpo Docs](https://github.com/feamine709-byte/pulpo)
 
 ---
